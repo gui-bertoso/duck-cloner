@@ -29,7 +29,14 @@
         }
     }
 
+    // Chrome stops an idle service worker after 30 seconds; pending fetches do not count.
+    function keepAlive(task, ping, interval = 20000) {
+        const timer = setInterval(ping, interval);
+        return Promise.resolve(task).finally(() => clearInterval(timer));
+    }
+
     global.CatClonerCore = Object.freeze({
+        keepAlive,
         stableHash,
         safeFilename,
         normalizeUrl,

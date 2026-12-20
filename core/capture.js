@@ -32,10 +32,10 @@
         return startY;
     }
 
-    async function capturePage({ redact = true } = {}) {
-        const startY = await loadLazyContent();
+    async function capturePage({ redact = true, lazy = true } = {}) {
+        const startY = lazy ? await loadLazyContent() : null;
         const snapshot = global.CatClonerHtmlEngine.createSnapshot(document);
-        window.scrollTo(0, startY);
+        if (lazy) window.scrollTo(0, startY);
         const registry = global.CatClonerAssets.createRegistry(document.baseURI);
 
         global.CatClonerHtmlEngine.sanitizeForms(snapshot);

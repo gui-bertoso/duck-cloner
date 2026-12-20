@@ -18,10 +18,9 @@
       <span id="pageUrlDisplay" class="page-url">Waiting for URL</span>
     </section>
     <p id="pageNotice" class="notice hidden" role="status"></p>
-    <label class="redact-option" for="redactToggle"><input id="redactToggle" type="checkbox" checked><span>Hide personal data<small>Passwords and typed fields are always removed.</small></span></label>
     <div id="resumeBox" class="resume-box hidden">
       <p id="resumeText"></p>
-      <div class="flow-actions"><button id="resumeBtn" type="button">Resume</button><button id="discardBtn" type="button">Discard</button></div>
+      <div class="flow-actions"><button id="resumeBtn" type="button" class="primary-button centered">Resume</button><button id="discardBtn" type="button" class="secondary-button">Discard</button></div>
     </div>
     <div class="mode-switch" role="group" aria-label="Capture mode">
       <button id="snapshotModeBtn" type="button" class="mode-button selected" aria-pressed="true" aria-controls="snapshotPanel">Snapshot</button>
@@ -39,16 +38,17 @@
       <p class="help">Record a sequence of pages as you browse this tab.</p>
       <div class="flow-heading"><h2>Saved steps <span id="stepCount">0</span></h2><span id="flowRecorderState" class="recorder-state">Not recording</span></div>
       <div id="flowSteps" class="flow-steps"><p class="empty">Your recorded pages will appear here.</p></div>
-      <div class="flow-actions"><button id="flowStartBtn" type="button">Start recording</button><button id="flowCaptureBtn" type="button" disabled>Capture this page</button></div>
+      <div class="flow-actions"><button id="flowStartBtn" type="button" class="secondary-button">Start recording</button><button id="flowCaptureBtn" type="button" class="secondary-button" disabled>Capture this page</button></div>
       <button id="flowFinishBtn" class="primary-button" type="button" disabled>Finish &amp; download ZIP <span aria-hidden="true">↓</span></button>
-      <button id="flowResetBtn" class="text-button danger" type="button" disabled>Clear recording</button>
+      <button id="flowResetBtn" class="secondary-button danger" type="button" disabled>Clear recording</button>
       <p class="footnote">Stable pages are saved automatically while recording. Use sample data and review captures before sharing.</p>
     </section>
+    <label class="redact-option" for="redactToggle"><span>Hide personal data<small>Passwords and typed fields are always removed.</small></span><input id="redactToggle" type="checkbox" role="switch" checked></label>
     <p id="feedback" class="feedback hidden" role="status"></p>
     <section id="statusMessage" class="capture-status hidden" aria-live="polite" aria-label="Capture progress">
       <div class="status-heading"><strong id="statusText">Preparing capture…</strong><span id="progressPercent">0%</span></div>
       <div id="progressTrack" class="progress-track" role="progressbar" aria-label="Capture progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progressBar" class="progress-bar"></div></div>
-      <div class="status-footer"><p id="statusHint">Keep the page open until the download starts.</p><button id="cancelCloneBtn" type="button" class="text-button">Pause</button></div>
+      <div class="status-footer"><p id="statusHint">Keep the page open until the download starts.</p><button id="cancelCloneBtn" type="button" class="secondary-button compact">Pause</button></div>
     </section>
     <footer>Offline copies. On your device.</footer>
   </main>

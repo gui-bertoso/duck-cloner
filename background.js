@@ -13,6 +13,11 @@ async function redactSetting() {
     return stored.duckClonerRedact !== false;
 }
 
+const staysAwake = task => CatClonerCore.keepAlive(task, () => chrome.runtime.getPlatformInfo(() => {}));
+
+// Recording captures the page as it is: scrolling it would disturb the user and trigger more captures.
+const flowOptions = async () => ({ redact: await redactSetting(), lazy: false });
+
 function notify(message) {
     chrome.runtime.sendMessage(message).catch(() => {});
 }
@@ -68,18 +73,18 @@ async function runJob(job, tabId) {
         await showCloneOverlay(tabId).catch(() => {});
         job.state = 'running';
         await CatClonerStore.saveJob(job);
-        await CatClonerCrawler.run(job.id, tabId, {
+        await staysAwake(CatClonerCrawler.run(job.id, tabId, {
             onProgress,
             signal,
             isCancelled: () => signal.aborted,
             showOverlay: id => showCloneOverlay(id).catch(() => {}),
             hideOverlay: hideCloneOverlay
-        });
+        }));
         if (signal.aborted) throw new Error('CLONE_CANCELLED');
 
         onProgress('Compressing clone...', 99);
         await CatClonerZipEngine.ensureDocument();
-        const zip = await CatClonerZipEngine.send({ action: 'zipBuild', jobId: job.id });
+        const zip = await staysAwake(CatClonerZipEngine.send({ action: 'zipBuild', jobId: job.id }));
         await chrome.downloads.download({ url: zip.blobUrl, filename: zip.filename, conflictAction: 'uniquify', saveAs: false });
         await CatClonerStore.deleteJob(job.id);
         onProgress(zip.failures ? `Clone finished with ${zip.failures} missing resource(s).` : 'Clone complete!', 100);
@@ -147,7 +152,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }
         if (request.action === 'flowCapture') {
             CatClonerFlowEngine.setCancelled(false);
-            const step = await CatClonerFlowEngine.capture(request.tabId, { redact: await redactSetting() });
+            const step = await CatClonerFlowEngine.capture(request.tabId, await flowOptions());
             return { success: true, step: { id: step.id, order: step.order, title: step.title, url: step.url, createdAt: step.createdAt } };
         }
         if (request.action === 'flowAutoCandidate') {
@@ -169,7 +174,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             await setFlowRecorderState({ active: false });
             if (flowAutoCapturePromise) await flowAutoCapturePromise;
             CatClonerFlowEngine.setCancelled(false);
-            const result = await CatClonerFlowEngine.finish();
+            const result = await staysAwake(CatClonerFlowEngine.finish());
             return { success: true, ...result, recording: false };
         }
         throw new Error('Unknown flow action.');
@@ -225,7 +230,7 @@ async function captureAutomaticFlowStep(tabId, fingerprint) {
     if (flowAutoCapturePromise) return flowAutoCapturePromise;
     flowAutoCapturePromise = (async () => {
         await setFlowRecorderState({ lastFingerprint: fingerprint });
-        const step = await CatClonerFlowEngine.capture(tabId, { redact: await redactSetting() });
+        const step = await CatClonerFlowEngine.capture(tabId, await flowOptions());
         chrome.runtime.sendMessage({ action: 'flowStepCaptured', step: { id: step.id, order: step.order, title: step.title, url: step.url } }).catch(() => {});
     })().catch(async error => {
         await setFlowRecorderState({ lastFingerprint: null });
@@ -266,18 +271,18 @@ async function showCloneOverlay(tabId) {
         shadow.innerHTML = `<style>
             :host { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
             * { box-sizing: border-box; }
-            .capture { width: min(330px, calc(100vw - 36px)); padding: 14px; border: 1px solid #232620; border-radius: 4px; background: #f6f4ee; color: #232620; font-size: 12px; }
+            .capture { width: min(330px, calc(100vw - 36px)); padding: 14px; border: 1px solid #2c3038; border-radius: 12px; background: #16181d; color: #eceef2; font-size: 12px; }
             .head, .stage { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
             .head { align-items: center; margin-bottom: 12px; }
             .brand { font-size: 13px; font-weight: 700; }
             .stage strong { font-size: 12px; line-height: 1.5; font-weight: 500; overflow-wrap: anywhere; }
-            .percent { flex-shrink: 0; color: #65685f; font-variant-numeric: tabular-nums; }
-            .track { height: 4px; margin: 10px 0; background: #d6d7cd; }
-            .bar { width: 0; height: 100%; background: #232620; }
-            .hint { margin: 0; color: #65685f; font-size: 11px; line-height: 1.5; }
-            .cancel { pointer-events: auto; padding: 5px 8px; border: 1px solid #b8bbb0; border-radius: 3px; background: transparent; color: #232620; font: inherit; cursor: pointer; }
-            .cancel:hover { background: #eae9e1; }
-            .cancel:focus-visible { outline: 2px solid #232620; outline-offset: 3px; }
+            .percent { flex-shrink: 0; color: #9aa0ab; font-variant-numeric: tabular-nums; }
+            .track { height: 4px; margin: 10px 0; background: #2c3038; }
+            .bar { width: 0; height: 100%; background: #f5b942; }
+            .hint { margin: 0; color: #9aa0ab; font-size: 11px; line-height: 1.5; }
+            .cancel { pointer-events: auto; padding: 5px 8px; border: 1px solid #3a3f49; border-radius: 8px; background: transparent; color: #eceef2; font: inherit; cursor: pointer; }
+            .cancel:hover { background: #23262d; }
+            .cancel:focus-visible { outline: 2px solid #f5b942; outline-offset: 3px; }
             .cancel:disabled { opacity: .5; cursor: default; }
             @media (forced-colors: active) { .bar { background: Highlight; } }
         </style>

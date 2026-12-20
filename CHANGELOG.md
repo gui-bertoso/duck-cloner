@@ -7,6 +7,8 @@
 - "Hide personal data" is now an option, on by default, for both modes. Snapshot did not redact before.
 - Links between saved pages are rewritten in the HTML; no script is injected into snapshots.
 - Fixed phone redaction leaving an opening parenthesis behind.
+- Dark theme with a consistent set of buttons in the popup and the capture notice.
+- Long captures keep the service worker alive; Visual flow no longer scrolls the page.
 - Added `npm test` and a local sample site.
 
 ## 4.4.0 — 2026-10-30
