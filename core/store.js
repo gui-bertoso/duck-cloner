@@ -49,6 +49,7 @@
         listItems: async jobId => (await list('queue', jobId)).sort((a, b) => a.order - b.order),
         savePage: (jobId, page) => put('pages', jobId, [page]),
         listPages: jobId => list('pages', jobId),
+        countPages: jobId => transaction('pages', 'readonly', tx => tx.objectStore('pages').count(ofJob(jobId))),
         saveAsset: (jobId, record) => put('assets', jobId, [record]),
         listAssets: jobId => list('assets', jobId)
     });

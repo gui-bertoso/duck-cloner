@@ -20,9 +20,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 
     if (request.action === "zipBuild") {
-        archive = new JSZip();
-        CatClonerExporter.build(archive, { jobId: request.jobId })
-            .then(async result => ({ ...result, blobUrl: await finalizeArchive() }))
+        CatClonerExporter.build({ jobId: request.jobId }, entries => {
+            const zip = new JSZip();
+            entries.forEach(entry => zip.file(entry.path, entry.data));
+            return toBlobUrl(zip);
+        })
             .then(result => sendResponse({ success: true, ...result }))
             .catch(error => sendResponse({
                 success: false,
@@ -42,17 +44,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 });
 
-async function finalizeArchive(filename) {
-    if (!archive) throw new Error("ZIP archive was not initialized.");
-
-    const blob = await archive.generateAsync({
+async function toBlobUrl(zip) {
+    const blob = await zip.generateAsync({
         type: "blob",
         compression: "DEFLATE",
         compressionOptions: { level: 6 }
     });
     const blobUrl = URL.createObjectURL(blob);
-
-    archive = null;
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    // Long enough for every part of a split capture to be handed to the download manager.
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 600000);
     return blobUrl;
+}
+
+async function finalizeArchive() {
+    if (!archive) throw new Error("ZIP archive was not initialized.");
+    const zip = archive;
+    archive = null;
+    return toBlobUrl(zip);
 }

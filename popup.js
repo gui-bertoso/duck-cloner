@@ -33,6 +33,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     let flowCount = 0;
 
     const redactToggle = $('redactToggle');
+    const wholeSiteToggle = $('wholeSite');
+    wholeSiteToggle.addEventListener('change', () => {
+        pageLimitInput.disabled = maxDepthInput.disabled = wholeSiteToggle.checked;
+    });
     const resumeBox = $('resumeBox');
     $('version').textContent = chrome.runtime.getManifest().version;
     chrome.storage.local.get('duckClonerRedact')
@@ -66,6 +70,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         try { await send({ action: 'resumeClone', tabId: currentTab.id }); }
         catch (error) { resetUI(); setFeedback(error.message, true); await refreshJob(); }
     });
+    const finishCapture = async () => {
+        if (!currentTab) return;
+        setFeedback('');
+        resumeBox.classList.add('hidden');
+        setRunning(true);
+        statusText.textContent = 'Building the ZIP with the saved pages…';
+        try { await send({ action: 'finishClone', tabId: currentTab.id }); }
+        catch (error) { resetUI(); setFeedback(error.message, true); await refreshJob(); }
+    };
+    $('finishBtn').addEventListener('click', finishCapture);
+    $('finishCloneBtn').addEventListener('click', finishCapture);
     $('discardBtn').addEventListener('click', async () => {
         if (!confirm('Discard the paused capture?')) return;
         try { await send({ action: 'discardClone' }); }
@@ -121,7 +136,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const options = {
             pageLimit: clampNumber(pageLimitInput.value, 1, 100, 6),
             maxDepth: clampNumber(maxDepthInput.value, 0, 5, 1),
-            redact: redactToggle.checked
+            redact: redactToggle.checked,
+            wholeSite: wholeSiteToggle.checked
         };
         pageLimitInput.value = options.pageLimit;
         maxDepthInput.value = options.maxDepth;
@@ -172,8 +188,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         cloneBtn.disabled = running || !hasWebPage;
         snapshotModeBtn.disabled = running;
         flowModeBtn.disabled = running;
-        pageLimitInput.disabled = running;
-        maxDepthInput.disabled = running;
+        wholeSiteToggle.disabled = running;
+        pageLimitInput.disabled = maxDepthInput.disabled = running || wholeSiteToggle.checked;
         statusBox.classList.toggle('hidden', !running);
         cloneBtn.setAttribute('aria-busy', String(running));
         buttonTitle.textContent = running ? 'Capturing…' : 'Save snapshot';

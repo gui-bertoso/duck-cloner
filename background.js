@@ -23,9 +23,9 @@ function notify(message) {
 }
 
 // Claim the single slot before any await, so two clicks cannot start two captures.
-async function claim(tabId, prepare) {
+async function claim(tabId, prepare, finishing = false) {
     if (running) throw new Error('A capture is already running.');
-    running = { controller: new AbortController() };
+    running = { controller: new AbortController(), finishing };
     try {
         runJob(await prepare(), tabId);
     } catch (error) {
@@ -46,8 +46,9 @@ const startJob = (tabId, options = {}) => claim(tabId, async () => {
         id: crypto.randomUUID(),
         startUrl: tab.url,
         title: tab.title,
-        pageLimit: clamp(options.pageLimit, 1, 100, 6),
-        maxDepth: clamp(options.maxDepth, 0, 5, 1),
+        // null means no ceiling.
+        pageLimit: options.wholeSite ? null : clamp(options.pageLimit, 1, 100, 6),
+        maxDepth: options.wholeSite ? null : clamp(options.maxDepth, 0, 5, 1),
         redact: options.redact !== false,
         pageMap: {},
         state: 'running',
@@ -57,14 +58,23 @@ const startJob = (tabId, options = {}) => claim(tabId, async () => {
     return job;
 });
 
-const resumeJob = tabId => claim(tabId, async () => {
+async function storedJob() {
     const job = await CatClonerStore.currentJob();
     if (!job) throw new Error('There is no capture to resume.');
     return job;
-});
+}
+
+const resumeJob = tabId => claim(tabId, storedJob);
+
+// Stop visiting pages and build the ZIP with what is already saved.
+async function finishJob(tabId) {
+    if (running) running.finishing = true;
+    else await claim(tabId, storedJob, true);
+}
 
 async function runJob(job, tabId) {
-    const { signal } = running.controller;
+    const slot = running;
+    const { signal } = slot.controller;
     const onProgress = (text, progress) => {
         notify({ action: 'updateStatus', text, progress });
         updateCloneOverlay(tabId, text, progress).catch(() => {});
@@ -77,6 +87,7 @@ async function runJob(job, tabId) {
             onProgress,
             signal,
             isCancelled: () => signal.aborted,
+            isFinishing: () => slot.finishing,
             showOverlay: id => showCloneOverlay(id).catch(() => {}),
             hideOverlay: hideCloneOverlay
         }));
@@ -85,7 +96,10 @@ async function runJob(job, tabId) {
         onProgress('Compressing clone...', 99);
         await CatClonerZipEngine.ensureDocument();
         const zip = await staysAwake(CatClonerZipEngine.send({ action: 'zipBuild', jobId: job.id }));
-        await chrome.downloads.download({ url: zip.blobUrl, filename: zip.filename, conflictAction: 'uniquify', saveAs: false });
+        for (const [index, url] of zip.blobUrls.entries()) {
+            const filename = zip.blobUrls.length > 1 ? zip.filename.replace(/\.zip$/, `.part${index + 1}.zip`) : zip.filename;
+            await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
+        }
         await CatClonerStore.deleteJob(job.id);
         onProgress(zip.failures ? `Clone finished with ${zip.failures} missing resource(s).` : 'Clone complete!', 100);
     } catch (error) {
@@ -105,11 +119,12 @@ async function runJob(job, tabId) {
 
 async function jobStatus() {
     const job = await CatClonerStore.currentJob();
-    if (!job) return { job: null, done: 0, pending: 0, running: false };
-    const [pages, items] = await Promise.all([CatClonerStore.listPages(job.id), CatClonerStore.listItems(job.id)]);
+    if (!job) return { job: null, done: 0, pending: 0, found: 0, running: false };
+    const [done, items] = await Promise.all([CatClonerStore.countPages(job.id), CatClonerStore.listItems(job.id)]);
     return {
         job: { id: job.id, startUrl: job.startUrl, state: running ? 'running' : 'paused' },
-        done: pages.length,
+        done,
+        found: items.length,
         pending: items.filter(item => item.state === 'pending' || item.state === 'active').length,
         running: Boolean(running)
     };
@@ -119,6 +134,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     const actions = {
         startClone: () => startJob(request.tabId, request.options),
         resumeClone: () => resumeJob(request.tabId),
+        finishClone: () => finishJob(request.tabId),
         cancelClone: async () => { running?.controller.abort(); },
         discardClone: async () => {
             running?.controller.abort();

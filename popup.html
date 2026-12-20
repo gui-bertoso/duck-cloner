@@ -10,7 +10,7 @@
   <main class="app-shell">
     <header class="topbar">
       <div class="brand"><img src="icons/duck.png" width="38" height="38" alt=""><h1>duckCloner</h1></div>
-      <span id="version" class="version">5.0.0</span>
+      <span id="version" class="version">5.1.0</span>
     </header>
     <section class="page-context" aria-label="Current page">
       <span class="section-label">CURRENT PAGE</span>
@@ -21,6 +21,7 @@
     <div id="resumeBox" class="resume-box hidden">
       <p id="resumeText"></p>
       <div class="flow-actions"><button id="resumeBtn" type="button" class="primary-button centered">Resume</button><button id="discardBtn" type="button" class="secondary-button">Discard</button></div>
+      <button id="finishBtn" type="button" class="secondary-button">Save ZIP now</button>
     </div>
     <div class="mode-switch" role="group" aria-label="Capture mode">
       <button id="snapshotModeBtn" type="button" class="mode-button selected" aria-pressed="true" aria-controls="snapshotPanel">Snapshot</button>
@@ -29,6 +30,7 @@
     <section id="snapshotPanel" class="capture-panel" aria-label="Snapshot settings">
       <p class="help">Save this page and its linked pages for offline browsing.</p>
       <div class="settings">
+        <label for="wholeSite"><span>Whole site<small>No page or depth limit</small></span><input id="wholeSite" type="checkbox" role="switch"></label>
         <label for="pageLimit"><span>Page limit<small id="pageLimitHelp">Including this page</small></span><input id="pageLimit" type="number" min="1" max="100" value="6" aria-describedby="pageLimitHelp"></label>
         <label for="maxDepth"><span>Link depth<small id="maxDepthHelp">0 saves only this page</small></span><input id="maxDepth" type="number" min="0" max="5" value="1" aria-describedby="maxDepthHelp"></label>
       </div>
@@ -48,7 +50,7 @@
     <section id="statusMessage" class="capture-status hidden" aria-live="polite" aria-label="Capture progress">
       <div class="status-heading"><strong id="statusText">Preparing capture…</strong><span id="progressPercent">0%</span></div>
       <div id="progressTrack" class="progress-track" role="progressbar" aria-label="Capture progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progressBar" class="progress-bar"></div></div>
-      <div class="status-footer"><p id="statusHint">Keep the page open until the download starts.</p><button id="cancelCloneBtn" type="button" class="secondary-button compact">Pause</button></div>
+      <div class="status-footer"><p id="statusHint">Keep the page open until the download starts.</p><button id="finishCloneBtn" type="button" class="secondary-button compact">Save ZIP now</button><button id="cancelCloneBtn" type="button" class="secondary-button compact">Pause</button></div>
     </section>
     <footer>Offline copies. On your device.</footer>
   </main>

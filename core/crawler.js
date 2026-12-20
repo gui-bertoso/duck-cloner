@@ -54,6 +54,11 @@
         if (!job || job.id !== jobId) throw new Error('This capture no longer exists.');
 
         const assertActive = () => { if (hooks.isCancelled()) throw new Error('CLONE_CANCELLED'); };
+        // Long waits also end when the user asks for the ZIP now.
+        const assertWanted = () => {
+            assertActive();
+            if (hooks.isFinishing()) throw new Error('CLONE_FINISH');
+        };
         let items = queue.recover(await store.listItems(jobId));
         if (!items.length) items = [{ url: queue.withoutHash(job.startUrl), depth: 0, state: 'pending', order: 0 }];
         await store.saveItems(jobId, items);
@@ -70,7 +75,7 @@
             await chrome.tabs.update(tabId, { active: true }).catch(() => {});
             // The user completes the verification; nothing here automates it.
             while (isCaptchaUrl((await chrome.tabs.get(tabId)).url)) {
-                assertActive();
+                assertWanted();
                 await wait(1000);
             }
             hooks.onProgress('CAPTCHA completed. Waiting for the page to load...', 5);
@@ -162,7 +167,7 @@
         async function pause(ms) {
             const until = Date.now() + ms;
             while (Date.now() < until) {
-                assertActive();
+                assertWanted();
                 await wait(Math.min(500, until - Date.now()));
             }
         }
@@ -200,7 +205,7 @@
         };
 
         // The sitemap lists pages that no link reaches. Only whole-site captures use it.
-        if (job.pageLimit === null && !job.sitemapDone) {
+        if (job.pageLimit === null && !job.sitemapDone && !hooks.isFinishing()) {
             hooks.onProgress('Reading the sitemap...', 3);
             const listed = await global.CatClonerSitemap.discover(new URL(job.startUrl).origin, hooks.signal);
             assertActive();
@@ -212,12 +217,17 @@
         }
 
         let item;
-        while (pageFiles.size < job.pageLimit && (item = queue.nextPending(items))) {
+        while (!hooks.isFinishing() && (job.pageLimit === null || pageFiles.size < job.pageLimit) && (item = queue.nextPending(items))) {
             assertActive();
             item.state = 'active';
             delete item.error;
             await store.saveItems(jobId, [item]);
-            hooks.onProgress(`Capturing page ${pageFiles.size + 1} of up to ${job.pageLimit}...`, 5 + Math.round((pageFiles.size / job.pageLimit) * 90));
+            const waiting = items.filter(entry => entry.state === 'pending').length;
+            const total = job.pageLimit ?? (pageFiles.size + waiting + 1);
+            hooks.onProgress(job.pageLimit === null
+                ? `${pageFiles.size} saved · ${waiting} waiting`
+                : `Capturing page ${pageFiles.size + 1} of up to ${job.pageLimit}...`,
+            5 + Math.round((pageFiles.size / total) * 90));
             try {
                 const pageMap = { ...job.pageMap };
                 const kind = item.order === 0 ? { action: 'page' } : await probe(item.url);
@@ -244,15 +254,16 @@
                 await store.saveJob(job);
                 item.state = 'done';
                 await store.saveItems(jobId, [item]);
-                await pause(PACE);
+                await wait(PACE);
             } catch (error) {
                 // The start page stays pending: without it there is nothing to export.
-                if (item.state === 'done') throw error;
-                const keepPending = hooks.isCancelled() || item.order === 0;
+                const finishing = error.message === 'CLONE_FINISH';
+                const keepPending = finishing || hooks.isCancelled() || item.order === 0;
                 item.state = keepPending ? 'pending' : 'failed';
                 item.error = error instanceof Error ? error.message : String(error);
                 await store.saveItems(jobId, [item]);
                 if (hooks.isCancelled()) throw new Error('CLONE_CANCELLED');
+                if (finishing) break;
                 if (item.order === 0) throw error;
                 console.warn('Error cloning link:', item.url, error);
             }

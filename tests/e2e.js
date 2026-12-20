@@ -145,13 +145,25 @@ async function popupChecks(run) {
     await popup("document.getElementById('redactToggle').click()");
     await run("CatClonerStore.saveJob({ id: 'x', startUrl: 'http://127.0.0.1:8123/', state: 'paused' })");
     popup = await openPopup();
+    check('whole site disables the limits', await popup("document.getElementById('wholeSite').click(); document.getElementById('pageLimit').disabled && document.getElementById('maxDepth').disabled"));
     check('toggle choice is remembered', await popup("!document.getElementById('redactToggle').checked"));
     check('paused job is offered', await popup("!document.getElementById('resumeBox').classList.contains('hidden') && document.getElementById('resumeText').textContent.startsWith('0 pages saved')"));
     await run("CatClonerStore.deleteJob('x')");
 }
 
 // Cases that arrive with whole-site capture.
-async function siteChecks(run, { openTab, start, lastZip, pages }) {
+async function siteChecks(run, { openTab, start, settle, lastZip, pages, status }) {
+    // An endless calendar: only "Save ZIP now" ends it.
+    const calendar = await openTab(`${SITE}/calendario`);
+    await run(`startJob(${calendar}, { wholeSite: true })`);
+    for (let i = 0; i < 200 && (await status()).done < 4; i++) await sleep(200);
+    await run(`finishJob(${calendar})`);
+    await settle();
+    const whole = await lastZip();
+    const report = JSON.parse(whole['clone-report.json']);
+    check(`save now ends an endless site (${pages(whole).length} pages)`, Boolean(whole['index.html']) && pages(whole).length >= 4 && report.notCaptured.length >= 1);
+    check('sitemap reaches a page no link points to', pages(whole).some(n => whole[n].includes('<h1>Escondida</h1>')));
+
     const tabId = await openTab(`${SITE}/extras.html`);
     const tabsBefore = await run('chrome.tabs.query({}).then(tabs => tabs.length)');
     const files = await start(tabId, { pageLimit: 20, maxDepth: 1 });
