@@ -1,0 +1,168 @@
+// Runs the real extension in a throwaway headless Edge profile against the sample site.
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const repo = path.resolve(__dirname, '..');
+const JSZip = require(path.join(repo, 'jszip.min.js'));
+const edge = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(fs.existsSync);
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'duck-e2e-'));
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const PORT = 9337;
+const SITE = 'http://127.0.0.1:8123';
+
+async function connect(url) {
+    const socket = new WebSocket(url);
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+    let id = 0;
+    const waiting = new Map();
+    socket.onmessage = event => {
+        const message = JSON.parse(event.data);
+        waiting.get(message.id)?.(message);
+        waiting.delete(message.id);
+    };
+    const send = (method, params) => new Promise(resolve => { waiting.set(++id, resolve); socket.send(JSON.stringify({ id, method, params })); });
+    return async expression => {
+        const reply = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+        if (reply.result?.exceptionDetails) throw new Error(reply.result.exceptionDetails.exception?.description || 'evaluate failed');
+        return reply.result?.result?.value;
+    };
+}
+
+const targets = () => fetch(`http://127.0.0.1:${PORT}/json/list`).then(r => r.json()).catch(() => []);
+const check = (label, ok) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}`); if (!ok) process.exitCode = 1; };
+
+async function findWorker() {
+    for (let attempt = 0; attempt < 30; attempt++) {
+        await sleep(500);
+        for (const target of (await targets()).filter(t => t.url.endsWith('/background.js'))) {
+            const candidate = await connect(target.webSocketDebuggerUrl);
+            if (await candidate('globalThis.chrome?.runtime?.getManifest?.().name').catch(() => null) === 'duckCloner') return candidate;
+        }
+    }
+    throw new Error('Extension not loaded');
+}
+
+async function main(run) {
+    // Keep each ZIP in memory instead of writing it to the Downloads folder.
+    await run(`globalThis.__zips = []; chrome.downloads.download = async ({ url }) => {
+        const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+        let text = ''; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+        __zips.push(btoa(text)); return 1; }; 'ok'`);
+    const openTab = url => run(`chrome.tabs.create({ url: '${url}' }).then(async tab => { await new Promise(r => setTimeout(r, 1200)); return tab.id; })`);
+    const status = () => run('jobStatus()');
+    const settle = async () => {
+        for (let i = 0; i < 240; i++) {
+            await sleep(500);
+            if (await run('!running')) return;
+        }
+        throw new Error('Capture did not finish: ' + JSON.stringify(await status()));
+    };
+    const lastZip = async () => {
+        const zip = await JSZip.loadAsync(await run('__zips.at(-1)'), { base64: true });
+        const files = {};
+        for (const name of Object.keys(zip.files)) if (!zip.files[name].dir) files[name] = await zip.files[name].async('string');
+        return files;
+    };
+    const pages = files => Object.keys(files).filter(name => name.endsWith('.html'));
+    const start = async (tabId, options) => {
+        await run(`startJob(${tabId}, ${JSON.stringify(options)})`);
+        await settle();
+        return lastZip();
+    };
+    const pauseAfter = async count => {
+        for (let i = 0; i < 200 && (await status()).done < count; i++) await sleep(100);
+        await run('running?.controller.abort()');
+        for (let i = 0; i < 100 && await run('Boolean(running)'); i++) await sleep(200);
+    };
+
+    const tabId = await openTab(`${SITE}/`);
+
+    const first = await start(tabId, { pageLimit: 10, maxDepth: 1, redact: true });
+    const index = first['index.html'] || '';
+    check('four pages', pages(first).length === 4);
+    check('links point to local files', (index.match(/href="p_\w+\.html(#modo)?"/g) || []).length === 3);
+    check('email hidden', !index.includes('ana@site.com'));
+    check('password removed', !index.includes('segredo123'));
+    const names = Object.keys(first);
+    check('image, css and css background saved', names.some(n => /images\/.*bolo\.svg/.test(n)) && names.some(n => n.endsWith('.css')) && names.some(n => /images\/.*fundo\.svg/.test(n)));
+    check('css points to the local background', Object.entries(first).some(([n, v]) => n.endsWith('.css') && /url\("\.\.\/images\//.test(v)));
+    check('report without failures', JSON.parse(first['clone-report.json']).assets.failed === 0);
+
+    await run(`startJob(${tabId}, { pageLimit: 10, maxDepth: 1, redact: false })`);
+    await pauseAfter(1);
+    const paused = await status();
+    check(`paused with progress (${paused.done} done, ${paused.pending} pending)`, paused.job?.state === 'paused' && paused.done >= 1 && paused.pending >= 1);
+    await run(`resumeJob(${tabId})`);
+    await settle();
+    const resumed = await lastZip();
+    check('resumed zip is complete', pages(resumed).length === 4);
+    check('redaction off keeps the email', resumed['index.html'].includes('ana@site.com'));
+    check('password still removed', !resumed['index.html'].includes('segredo123'));
+    check('job cleared', (await status()).job === null);
+
+    // Resuming from an unrelated tab must not drag the user to it, and the page limit must hold.
+    await run(`startJob(${tabId}, { pageLimit: 2, maxDepth: 1 })`);
+    await pauseAfter(1);
+    await run(`CatClonerStore.currentJob().then(async job => {
+        const items = await CatClonerStore.listItems(job.id);
+        await CatClonerStore.saveItems(job.id, [{ ...items[0], state: 'pending' }]);
+        await CatClonerStore.saveJob({ ...job, pageMap: {} }); })`);
+    const blank = await openTab('about:blank');
+    const watching = await openTab(`${SITE}/bolo.html`);
+    await run(`resumeJob(${blank})`);
+    await settle();
+    check('user stays on their tab', await run(`chrome.tabs.get(${watching}).then(tab => tab.active)`));
+    check('page limit counts each page once', pages(await lastZip()).length === 2);
+
+    await run(`chrome.tabs.update(${tabId}, { active: true })`);
+    await run(`chrome.scripting.executeScript({ target: { tabId: ${tabId} }, func: () => { window.__scrolls = 0; window.scrollTo = () => { window.__scrolls++; }; } })`);
+    await run(`CatClonerFlowEngine.clear().then(async () => CatClonerFlowEngine.capture(${tabId}, await flowOptions()))`);
+    check('visual flow does not scroll the page', await run(`chrome.scripting.executeScript({ target: { tabId: ${tabId} }, func: () => window.__scrolls }).then(r => r[0].result === 0)`));
+    await run('CatClonerFlowEngine.finish()');
+    const flow = await lastZip();
+    check('visual flow zip', Boolean(flow['index.html']) && Object.keys(flow).some(n => n.endsWith('.css')) && !flow['index.html'].includes('ana@site.com'));
+
+    await popupChecks(run);
+    await siteChecks(run, { openTab, start, settle, lastZip, pages, status });
+}
+
+async function popupChecks(run) {
+    const popupUrl = await run("chrome.runtime.getURL('popup.html')");
+    const version = await run('chrome.runtime.getManifest().version');
+    const used = new Set();
+    const openPopup = async () => {
+        await run(`chrome.tabs.create({ url: '${popupUrl}' })`);
+        await sleep(1500);
+        const target = (await targets()).find(t => t.url === popupUrl && !used.has(t.id));
+        used.add(target.id);
+        return connect(target.webSocketDebuggerUrl);
+    };
+    await run("chrome.storage.local.set({ duckClonerRedact: true })");
+    let popup = await openPopup();
+    check('popup shows the version, toggle on, no resume box', await popup(`document.getElementById('version').textContent === '${version}' && document.getElementById('redactToggle').checked && document.getElementById('resumeBox').classList.contains('hidden')`));
+    await popup("document.getElementById('redactToggle').click()");
+    await run("CatClonerStore.saveJob({ id: 'x', startUrl: 'http://127.0.0.1:8123/', state: 'paused' })");
+    popup = await openPopup();
+    check('toggle choice is remembered', await popup("!document.getElementById('redactToggle').checked"));
+    check('paused job is offered', await popup("!document.getElementById('resumeBox').classList.contains('hidden') && document.getElementById('resumeText').textContent.startsWith('0 pages saved')"));
+    await run("CatClonerStore.deleteJob('x')");
+}
+
+// Cases that arrive with whole-site capture.
+async function siteChecks() {}
+
+(async () => {
+    const server = spawn(process.execPath, [path.join(repo, 'tests/fixtures/serve.js')], { stdio: 'ignore' });
+    const browser = spawn(edge, ['--headless=new', `--user-data-dir=${profile}`, `--remote-debugging-port=${PORT}`,
+        `--load-extension=${repo}`, `--disable-extensions-except=${repo}`, '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+    try {
+        await main(await findWorker());
+    } finally {
+        browser.kill();
+        server.kill();
+        await sleep(1500);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    }
+})().catch(error => { console.error('ERROR', error.message); process.exitCode = 1; });

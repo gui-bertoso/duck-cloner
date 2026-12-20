@@ -59,7 +59,8 @@
 
         const saved = new Set((await store.listAssets(jobId)).filter(record => record.blob).map(record => record.url));
         const inFlight = new Set();
-        let pageCount = (await store.listPages(jobId)).length;
+        // Counted by file, so a page captured again after a crash is not counted twice.
+        const pageFiles = new Set((await store.listPages(jobId)).map(page => page.filename));
 
         async function solveCaptcha(tabId) {
             if (!isCaptchaUrl((await chrome.tabs.get(tabId)).url)) return;
@@ -113,7 +114,11 @@
                 return await captureTab(tab.id);
             } finally {
                 await chrome.tabs.remove(tab.id).catch(() => {});
-                await chrome.tabs.update(mainTabId, { active: true }).catch(() => {});
+                // Only return to the main tab if it still shows the site being captured.
+                const main = await chrome.tabs.get(mainTabId).catch(() => null);
+                if (main?.url && new URL(main.url).origin === new URL(job.startUrl).origin) {
+                    await chrome.tabs.update(mainTabId, { active: true }).catch(() => {});
+                }
             }
         }
 
@@ -153,12 +158,12 @@
         }
 
         let item;
-        while (pageCount < job.pageLimit && (item = queue.nextPending(items))) {
+        while (pageFiles.size < job.pageLimit && (item = queue.nextPending(items))) {
             assertActive();
             item.state = 'active';
             delete item.error;
             await store.saveItems(jobId, [item]);
-            hooks.onProgress(`Capturing page ${pageCount + 1} of up to ${job.pageLimit}...`, 5 + Math.round((pageCount / job.pageLimit) * 90));
+            hooks.onProgress(`Capturing page ${pageFiles.size + 1} of up to ${job.pageLimit}...`, 5 + Math.round((pageFiles.size / job.pageLimit) * 90));
             try {
                 const data = await capture(item);
                 assertActive();
@@ -167,7 +172,7 @@
                 if (!page.duplicate) {
                     await downloadAll(data.assets);
                     await store.savePage(jobId, { url: item.url, finalUrl: data.url, filename: page.filename, html: data.html, diagnostics: data.diagnostics });
-                    pageCount++;
+                    pageFiles.add(page.filename);
                     const known = new Set([...items.map(entry => entry.url), ...Object.keys(pageMap)]);
                     const found = queue.planEnqueue(known, data.links, item.depth + 1, job.maxDepth)
                         .map((entry, index) => ({ ...entry, order: items.length + index }));
