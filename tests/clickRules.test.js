@@ -20,3 +20,14 @@ test('recipe buttons are allowed', () => {
 test('the same button on different cards is not the same', () => {
     assert.notEqual(signature(button({ text: 'Ver', context: 'Bolo Ver' })), signature(button({ text: 'Ver', context: 'Torta Ver' })));
 });
+
+test('after a reload the same button is found again, not the same position', () => {
+    const { matchButton } = globalThis.CatClonerClickRules;
+    const look = button({ text: 'Ver', context: 'Bolo' });
+    const original = [look, button({ text: 'Ver', context: 'Torta' }), look];
+    const current = [button({ text: 'Sair' }), look, button({ text: 'Ver', context: 'Torta' }), look];
+    assert.equal(matchButton(original, 0, current), 1);
+    assert.equal(matchButton(original, 1, current), 2);
+    assert.equal(matchButton(original, 2, current), 3);
+    assert.equal(matchButton(original, 1, [button({ text: 'Sair' })]), -1);
+});

@@ -25,7 +25,7 @@
             id: element.id || '',
             className: [classOf(element), ...inner.map(classOf)].join(' '),
             type: element.getAttribute('type') || (element.tagName === 'BUTTON' ? 'submit' : ''),
-            inForm: Boolean(element.closest('form')),
+            inForm: Boolean(element.form || element.closest('form')),
             href: element.closest('a[href]')?.getAttribute('href') || '',
             context: (element.parentElement?.innerText || '').trim().slice(0, 120)
         };
@@ -33,6 +33,7 @@
 
     // Number the clickable elements. The number goes into the saved copy, where it is turned into an action.
     function stamp() {
+        document.querySelectorAll('[data-dc-id]').forEach(element => element.removeAttribute('data-dc-id'));
         const found = new Set([...document.querySelectorAll(SELECTOR), ...pointerElements()]);
         return Array.from(found).filter(visible).map((element, id) => {
             element.setAttribute('data-dc-id', String(id));
@@ -52,9 +53,10 @@
     }
 
     // Click one element and return what appeared because of it.
-    async function click(id, redact) {
+    async function click(id, redact, expected) {
         const element = document.querySelector(`[data-dc-id="${id}"]`);
-        if (!element) return { kind: 'none' };
+        // Only click what the rules approved.
+        if (!element || global.CatClonerClickRules.signature(describe(element)) !== expected) return { kind: 'changed' };
         const before = shown();
         element.click();
         await settle();

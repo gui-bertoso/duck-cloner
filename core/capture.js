@@ -12,6 +12,7 @@
         'engines/jsEngine.js',
         'engines/linkEngine.js',
         'engines/privacyEngine.js',
+        'core/clickRules.js',
         'core/interact.js',
         'core/capture.js'
     ]);

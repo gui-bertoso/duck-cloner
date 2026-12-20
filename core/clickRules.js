@@ -3,7 +3,8 @@
 
     const DESTRUCTIVE = new Set(('delete remove unsubscribe subscribe buy cart cancel submit send pay checkout payment logout logoff signout '
         + 'login signin signup trash bin deactivate destroy revoke unfollow spam report '
-        + 'excluir remover apagar deletar sair comprar carrinho pagar assinar cancelar enviar denunciar').split(' '));
+        + 'excluir remover apagar deletar sair comprar carrinho pagar assinar cancelar enviar denunciar '
+        + 'clear reset archive block publish disconnect limpar arquivar bloquear publicar desconectar descadastrar').split(' '));
 
     // "btn-delete", "logoutButton" and "Sign out" all have to be read as words.
     function words(value) {
@@ -22,5 +23,12 @@
     // The surrounding text tells apart equal buttons that belong to different cards.
     const signature = button => [button.text, button.label, button.title, button.id, button.name, button.className, button.context].join('|');
 
-    global.CatClonerClickRules = Object.freeze({ skipReason, signature });
+    // Which element of a reloaded page is original[index]: equal buttons are told apart by their order.
+    function matchButton(original, index, current) {
+        const wanted = signature(original[index]);
+        let earlier = original.slice(0, index).filter(button => signature(button) === wanted).length;
+        return current.findIndex(button => signature(button) === wanted && earlier-- === 0);
+    }
+
+    global.CatClonerClickRules = Object.freeze({ skipReason, signature, matchButton });
 })(globalThis);

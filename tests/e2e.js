@@ -164,6 +164,8 @@ async function buttonChecks(run, { openTab, start, pages }) {
     const skipped = report.pages.flatMap(page => page.skippedButtons || []);
     check('nothing is written to the server', !log.some(line => line.startsWith('POST') || line.includes('/confirmado')));
     check('delete button reported as destructive', skipped.some(entry => entry.label === 'Excluir' && entry.reason === 'destructive'));
+    check('button labels in the report are redacted', !files['clone-report.json'].includes('ana@site.com'));
+    check('tabs opened by buttons are closed', !(await run("chrome.tabs.query({}).then(tabs => tabs.some(tab => (tab.url || tab.pendingUrl || '').includes('nova-aba')))")));
     check('click limit reported', skipped.some(entry => entry.reason === 'click limit'));
     check('a button shared by two pages is clicked once', log.filter(line => line.includes('/menu-clicado')).length === 1);
     check('download button saved as a file', Object.keys(files).some(n => /assets\/files\/.*(extra|baixar)/.test(n)));

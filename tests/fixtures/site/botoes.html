@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>Botoes</title></head><body>
-<h1>Receitas em botoes</h1>
+<h1>Receitas em botoes</h1><p>cozinheira: ana@site.com</p><div><button type="button" class="user-logout">ana@site.com</button></div><script>const keptAlert = window.alert.bind(window);</script>
 <p>Receita de teste com texto suficiente para a captura considerar a pagina pronta. Misture os ingredientes, leve ao forno a 180 graus e sirva.</p>
 <div>Pao <button type="button" onclick="location.href='pao.html'">Abrir pao</button></div>
 <div>Torta <button type="button" id="push">Abrir torta</button></div>
@@ -11,6 +11,8 @@
 <div><button type="button" onclick="fetch('/gravar',{method:'POST'}).catch(()=>{})">Ok</button></div>
 <div><button type="button" onclick="if(confirm('?'))fetch('/confirmado')">Confirma</button></div>
 <div><button type="button" onclick="fetch('/menu-clicado')">Menu</button></div>
+<div><button type="button" onclick="const a=document.createElement('a');a.href='/nova-aba';a.target='_blank';document.body.append(a);a.click()">Nova aba</button></div>
+<div><button type="button" onclick="keptAlert('oi')">Aviso</button></div>
 <div id="likes"></div>
 <a href="botoes2.html">Mais</a>
 <script>

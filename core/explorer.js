@@ -16,8 +16,15 @@
         };
     }
 
+    // A dialog kept by the page can leave a script unanswered forever.
+    function bounded(task, ms = 10000) {
+        let timer;
+        const late = new Promise((_, reject) => { timer = setTimeout(reject, ms, new Error('The page stopped answering.')); });
+        return Promise.race([task, late]).finally(() => clearTimeout(timer));
+    }
+
     async function inPage(tabId, func, args = []) {
-        const [result] = await chrome.scripting.executeScript({ target: { tabId }, func, args });
+        const [result] = await bounded(chrome.scripting.executeScript({ target: { tabId }, func, args }));
         return result?.result;
     }
 
@@ -32,8 +39,8 @@
 
     async function prepare(tabId) {
         await loaded(tabId);
-        await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: tame });
-        await chrome.scripting.executeScript({ target: { tabId }, files: [...global.CatClonerCapture.FILES] });
+        await bounded(chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: 'MAIN', func: tame }));
+        await bounded(chrome.scripting.executeScript({ target: { tabId }, files: [...global.CatClonerCapture.FILES] }));
         return inPage(tabId, () => CatClonerInteract.stamp());
     }
 
@@ -54,19 +61,34 @@
         }
     }
 
-    // A click that starts a download must not leave the file in the user's Downloads folder.
-    async function watchDownloads(origin, task) {
-        const found = [];
-        const listener = item => {
-            if (![item.url, item.finalUrl, item.referrer].some(url => url?.startsWith(origin) || url?.startsWith(`blob:${origin}`))) return;
-            found.push(item.finalUrl || item.url);
+    const sameOrigin = (value, origin) => {
+        try { return new URL(String(value).replace(/^blob:/, '')).origin === origin; } catch (_) { return false; }
+    };
+
+    // What a click starts outside the page: a download or a new tab. Both are stopped and reported.
+    // A download counts only if it comes from the explored page, so the user's own are left alone.
+    async function watchSideEffects(tabId, url, task) {
+        const origin = new URL(url).origin;
+        const found = {};
+        const onDownload = item => {
+            if (!sameOrigin(item.finalUrl || item.url, origin) || withoutHash(item.referrer) !== withoutHash(url)) return;
+            found.download = item.finalUrl || item.url;
             chrome.downloads.cancel(item.id).catch(() => {}).then(() => chrome.downloads.erase({ id: item.id }));
         };
-        chrome.downloads.onCreated.addListener(listener);
+        const onTab = tab => {
+            if (tab.openerTabId !== tabId) return;
+            found.opened = tab.pendingUrl || tab.url;
+            chrome.tabs.remove(tab.id).catch(() => {});
+        };
+        chrome.downloads.onCreated.addListener(onDownload);
+        chrome.tabs.onCreated.addListener(onTab);
         try {
             const result = await task();
-            return { result, download: found[0] };
-        } finally { chrome.downloads.onCreated.removeListener(listener); }
+            return { result, ...found };
+        } finally {
+            chrome.downloads.onCreated.removeListener(onDownload);
+            chrome.tabs.onCreated.removeListener(onTab);
+        }
     }
 
     // `buttons` were stamped before the page was captured, so their numbers match the saved copy.
@@ -76,7 +98,10 @@
         const links = global.CatClonerLinkEngine;
         const origin = new URL(url).origin;
         const found = { marks: [], fragments: [], links: [], attachments: [], assets: [], skipped: [] };
-        const skip = (button, reason) => found.skipped.push({ label: (button.text || button.label || button.title || button.id || 'unnamed').slice(0, 60), reason });
+        const skip = (button, reason) => {
+            const label = button.text || button.label || button.title || button.id || 'unnamed';
+            found.skipped.push({ label: (redact ? global.CatClonerPrivacyEngine.redactText(label) : label).slice(0, 60), reason });
+        };
         const mark = (id, attribute, value) => found.marks.push({ id, attribute, value });
 
         function apply(button, outcome) {
@@ -96,9 +121,10 @@
         // `id` in a description is the element's own id; the stamp number is its position.
         const list = buttons.map((button, stampId) => ({ ...button, stampId }));
         let clicks = 0;
-        await global.CatClonerGuard.readOnly(tabId);
+        await global.CatClonerGuard.readOnly(tabId, new URL(url).hostname);
         try {
             let dirty = true;
+            let current = [];
             for (const button of list) {
                 assertWanted();
                 const reason = rules.skipReason(button);
@@ -108,18 +134,26 @@
                 if (clicks >= CLICK_LIMIT) { skip(button, 'click limit'); continue; }
                 clicks++;
                 if (dirty) {
-                    await prepare(tabId);
+                    // Loaded again under the read-only rules, so sockets opened before them are gone.
+                    await chrome.tabs.update(tabId, { url });
+                    await wait(200);
+                    try { current = await prepare(tabId); }
+                    catch (_) { skip(button, 'page stopped answering'); continue; }
                     dirty = false;
                 }
-                const { result, download } = await watchDownloads(origin, async () => {
-                    const clicked = await unlessLeft(tabId, inPage(tabId, (id, hide) => CatClonerInteract.click(id, hide), [button.stampId, redact]));
+                const position = rules.matchButton(list, button.stampId, current);
+                if (position < 0) { skip(button, 'changed'); continue; }
+                const { result, download, opened } = await watchSideEffects(tabId, url, async () => {
+                    const clicked = await unlessLeft(tabId, inPage(tabId, (id, hide, expected) => CatClonerInteract.click(id, hide, expected),
+                        [position, redact, rules.signature(button)]));
                     await wait(200);
                     await loaded(tabId);
                     return clicked;
                 });
+                if (result?.kind === 'changed') { skip(button, 'changed'); dirty = true; continue; }
                 const tab = await chrome.tabs.get(tabId);
                 let outcome = { kind: 'none' };
-                const target = download || (withoutHash(tab.url) !== withoutHash(url) ? tab.url : result?.kind === 'opened' ? result.url : null);
+                const target = download || opened || (withoutHash(tab.url) !== withoutHash(url) ? tab.url : result?.kind === 'opened' ? result.url : null);
                 if (target) {
                     const address = links.normalize(target, url);
                     const kind = address ? links.classify(address, url) : 'external';
@@ -129,12 +163,8 @@
                 } else if (result?.kind === 'revealed') outcome = result;
                 seen.set(key, outcome);
                 apply(button, outcome);
-                if (target || result?.kind !== 'none') {
-                    // Go back to the page as it was before the next click.
-                    await chrome.tabs.update(tabId, { url });
-                    await wait(200);
-                    dirty = true;
-                }
+                // Go back to the page as it was before the next click.
+                if (target || result?.kind !== 'none') dirty = true;
             }
         } finally { await global.CatClonerGuard.writable(); }
         return found;
