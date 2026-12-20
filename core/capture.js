@@ -12,6 +12,7 @@
         'engines/jsEngine.js',
         'engines/linkEngine.js',
         'engines/privacyEngine.js',
+        'core/interact.js',
         'core/capture.js'
     ]);
 
@@ -32,12 +33,9 @@
         return startY;
     }
 
-    async function capturePage({ redact = true, lazy = true, maxScrolls = 20 } = {}) {
-        const startY = lazy ? await loadLazyContent(maxScrolls) : null;
-        const snapshot = global.CatClonerHtmlEngine.createSnapshot(document);
-        if (lazy) window.scrollTo(0, startY);
+    // Turn a detached copy into what gets saved. Used for whole pages and for revealed parts.
+    function processTree(snapshot, redact) {
         const registry = global.CatClonerAssets.createRegistry(document.baseURI);
-
         global.CatClonerHtmlEngine.sanitizeForms(snapshot);
         if (redact) global.CatClonerPrivacyEngine.redactRenderedText(snapshot);
         global.CatClonerCssEngine.processLinks(snapshot, registry.register);
@@ -53,8 +51,22 @@
         });
         global.CatClonerJsEngine.neutralize(snapshot);
         snapshot.querySelectorAll('base').forEach(element => element.remove());
+        return { links, attachments, assets: registry.list() };
+    }
 
-        const assets = registry.list();
+    function captureFragment(element, { redact = true } = {}) {
+        const snapshot = new DOMParser().parseFromString(`<!doctype html><body>${element.outerHTML}</body>`, 'text/html');
+        snapshot.querySelectorAll('[data-dc-id]').forEach(node => node.removeAttribute('data-dc-id'));
+        const found = processTree(snapshot, redact);
+        return { html: snapshot.body.innerHTML, ...found };
+    }
+
+    async function capturePage({ redact = true, lazy = true, maxScrolls = 20 } = {}) {
+        const startY = lazy ? await loadLazyContent(maxScrolls) : null;
+        const snapshot = global.CatClonerHtmlEngine.createSnapshot(document);
+        if (lazy) window.scrollTo(0, startY);
+        const { links, attachments, assets } = processTree(snapshot, redact);
+
         const doctype = document.compatMode === 'CSS1Compat' ? '<!doctype html>' : '';
         return {
             url: location.href,
@@ -75,5 +87,5 @@
         };
     }
 
-    global.CatClonerCapture = Object.freeze({ FILES, capturePage });
+    global.CatClonerCapture = Object.freeze({ FILES, capturePage, captureFragment });
 })(globalThis);

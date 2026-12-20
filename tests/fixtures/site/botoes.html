@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Botoes</title></head><body>
+<h1>Receitas em botoes</h1>
+<p>Receita de teste com texto suficiente para a captura considerar a pagina pronta. Misture os ingredientes, leve ao forno a 180 graus e sirva.</p>
+<div>Pao <button type="button" onclick="location.href='pao.html'">Abrir pao</button></div>
+<div>Torta <button type="button" id="push">Abrir torta</button></div>
+<div>Pudim <button type="button" id="modal">Ver pudim</button></div>
+<div><button type="button" role="tab" aria-controls="aba" id="tab">Aba de molhos</button><div id="aba" hidden>MOLHO BRANCO: manteiga, farinha e leite</div></div>
+<div><button type="button" onclick="location.href='/baixar?id=9'">Baixar apostila</button></div>
+<div><button type="button" onclick="fetch('/apagado',{method:'POST'})">Excluir</button></div>
+<div><button type="button" onclick="fetch('/gravar',{method:'POST'}).catch(()=>{})">Ok</button></div>
+<div><button type="button" onclick="if(confirm('?'))fetch('/confirmado')">Confirma</button></div>
+<div><button type="button" onclick="fetch('/menu-clicado')">Menu</button></div>
+<div id="likes"></div>
+<a href="botoes2.html">Mais</a>
+<script>
+document.getElementById('push').onclick = () => { history.pushState({}, '', 'bolo.html'); document.body.innerHTML = '<p>TORTA</p>'; };
+document.getElementById('modal').onclick = () => { const box = document.createElement('div'); box.innerHTML = '<h2>PUDIM</h2><p>leite condensado, ovos e calda</p>'; document.body.append(box); };
+document.getElementById('tab').onclick = () => { document.getElementById('aba').hidden = false; };
+for (let i = 0; i < 80; i++) { const d = document.createElement('div'); d.innerHTML = 'item ' + i + ' <button type="button">curtir</button>'; document.getElementById('likes').append(d); }
+</script>
+</body></html>

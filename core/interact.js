@@ -1,0 +1,71 @@
+(function initializeInteract(global) {
+    'use strict';
+
+    const SELECTOR = 'button, input[type="button"], summary, [role="button"], [role="tab"], [aria-controls], [aria-expanded], [onclick]';
+    const visible = element => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && element.getClientRects().length > 0;
+    const classOf = element => element.getAttribute('class') || '';
+
+    // Elements made clickable by a script only show it through the pointer cursor.
+    function pointerElements() {
+        return Array.from(document.body.querySelectorAll('div, li, span, article, img, h2, h3')).filter(element =>
+            !element.closest('a, button, label, select, input, summary')
+            && getComputedStyle(element).cursor === 'pointer'
+            && getComputedStyle(element.parentElement).cursor !== 'pointer');
+    }
+
+    function describe(element) {
+        const text = (element.innerText || element.value || '').trim().slice(0, 80);
+        // An icon button says what it does only through its children.
+        const inner = text ? [] : Array.from(element.querySelectorAll('*'));
+        return {
+            text,
+            label: element.getAttribute('aria-label') || inner.map(child => child.getAttribute('aria-label') || child.getAttribute('alt') || '').join(' '),
+            title: element.getAttribute('title') || '',
+            name: element.getAttribute('name') || '',
+            id: element.id || '',
+            className: [classOf(element), ...inner.map(classOf)].join(' '),
+            type: element.getAttribute('type') || (element.tagName === 'BUTTON' ? 'submit' : ''),
+            inForm: Boolean(element.closest('form')),
+            href: element.closest('a[href]')?.getAttribute('href') || '',
+            context: (element.parentElement?.innerText || '').trim().slice(0, 120)
+        };
+    }
+
+    // Number the clickable elements. The number goes into the saved copy, where it is turned into an action.
+    function stamp() {
+        const found = new Set([...document.querySelectorAll(SELECTOR), ...pointerElements()]);
+        return Array.from(found).filter(visible).map((element, id) => {
+            element.setAttribute('data-dc-id', String(id));
+            return { id, ...describe(element) };
+        });
+    }
+
+    const shown = () => new Set(Array.from(document.body.querySelectorAll('*')).filter(visible));
+
+    async function settle() {
+        let last = Date.now();
+        const observer = new MutationObserver(() => { last = Date.now(); });
+        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline && Date.now() - last < 500) await new Promise(resolve => setTimeout(resolve, 100));
+        observer.disconnect();
+    }
+
+    // Click one element and return what appeared because of it.
+    async function click(id, redact) {
+        const element = document.querySelector(`[data-dc-id="${id}"]`);
+        if (!element) return { kind: 'none' };
+        const before = shown();
+        element.click();
+        await settle();
+        const opened = document.documentElement.getAttribute('data-dc-opened');
+        if (opened) return { kind: 'opened', url: opened };
+        const appeared = new Set(Array.from(shown()).filter(node => !before.has(node)));
+        const roots = Array.from(appeared).filter(node => !appeared.has(node.parentElement))
+            .sort((a, b) => b.innerText.length - a.innerText.length);
+        if (!roots.length || (roots[0].innerText.trim().length < 2 && !roots[0].querySelector('img') && roots[0].tagName !== 'IMG')) return { kind: 'none' };
+        return { kind: 'revealed', ...global.CatClonerCapture.captureFragment(roots[0], { redact }) };
+    }
+
+    global.CatClonerInteract = Object.freeze({ stamp, click });
+})(globalThis);

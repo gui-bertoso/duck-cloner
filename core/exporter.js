@@ -33,7 +33,7 @@
             createdAt: new Date().toISOString(),
             engineVersion: global.CatClonerCore.version,
             settings: { pageLimit: job.pageLimit, maxDepth: job.maxDepth, redact: job.redact },
-            pages: pages.map(page => ({ url: clean(page.finalUrl), file: page.filename, diagnostics: page.diagnostics })),
+            pages: pages.map(page => ({ url: clean(page.finalUrl), file: page.filename, diagnostics: page.diagnostics, skippedButtons: page.skippedButtons })),
             pageFailures: items.filter(item => item.state === 'failed').map(item => ({ url: clean(item.url), error: item.error })),
             notCaptured: items.filter(item => item.state === 'pending').map(item => clean(item.url)),
             assets: { discovered: assets.length, downloaded: assets.length - failures.length, failed: failures.length },
@@ -45,11 +45,18 @@
             .map(page => ({
                 path: page.filename,
                 size: page.size,
-                load: async () => global.CatClonerRewrite.rewriteLinks((await store.getPage(jobId, page.url)).html, job.pageMap)
+                load: async () => {
+                    const saved = global.CatClonerRewrite.rewriteLinks((await store.getPage(jobId, page.url)).html, job.pageMap);
+                    if (!/ data-dc-(?:go|show)="/.test(saved)) return saved;
+                    const tag = '<script src="duck-runtime.js"></script>';
+                    return saved.includes('</body>') ? saved.replace('</body>', () => `${tag}</body>`) : saved + tag;
+                }
             }));
         const ready = (path, data) => ({ path, size: data.size ?? data.length, load: async () => data });
+        const runtime = await (await fetch('core/offlineRuntime.js')).text();
         const entries = [
             ...html.slice(0, 1),
+            ready('duck-runtime.js', runtime),
             ready('clone-report.json', report),
             ...html.slice(1),
             ...assets.filter(asset => asset.blob).map(asset => ready(asset.localPath, asset.blob))

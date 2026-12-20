@@ -8,7 +8,7 @@ Previously named **catCloner**. The GitHub repository is now **[duck-cloner](htt
 
 ## Two ways to capture
 
-**Snapshot** saves the active page, its assets and linked pages within the page limit and link depth you choose. A depth of `0` saves only the current page. **Whole site** removes both limits; **Save ZIP now** ends it whenever you like. Linked files (PDF and others) are saved too. Archives above 1 GB come in parts: extract them all into the same folder.
+**Snapshot** saves the active page, its assets and linked pages within the page limit and link depth you choose. A depth of `0` saves only the current page. **Whole site** removes both limits; **Save ZIP now** ends it whenever you like. Linked files (PDF and others) are saved too. **Click buttons** (off by default) also saves what buttons open; leave it off on sites you manage. Archives above 1 GB come in parts: extract them all into the same folder.
 
 **Visual flow** records a sequence as you browse one tab. Stable pages are captured automatically; you can also capture a page manually, remove individual steps, or clear the recording. Finish the session to download its ZIP.
 

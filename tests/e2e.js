@@ -8,6 +8,8 @@ const repo = path.resolve(__dirname, '..');
 const JSZip = require(path.join(repo, 'jszip.min.js'));
 const edge = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(fs.existsSync);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'duck-e2e-'));
+fs.mkdirSync(path.join(profile, 'Default'));
+fs.writeFileSync(path.join(profile, 'Default', 'Preferences'), JSON.stringify({ download: { default_directory: path.join(profile, 'downloads'), prompt_for_download: false } }));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const PORT = 9337;
 const SITE = 'http://127.0.0.1:8123';
@@ -53,7 +55,7 @@ async function main(run) {
     const openTab = url => run(`chrome.tabs.create({ url: '${url}' }).then(async tab => { await new Promise(r => setTimeout(r, 1200)); return tab.id; })`);
     const status = () => run('jobStatus()');
     const settle = async () => {
-        for (let i = 0; i < 240; i++) {
+        for (let i = 0; i < 720; i++) {
             await sleep(500);
             if (await run('!running')) return;
         }
@@ -126,6 +128,7 @@ async function main(run) {
 
     await popupChecks(run);
     await siteChecks(run, { openTab, start, settle, lastZip, pages, status });
+    await buttonChecks(run, { openTab, start, pages });
 }
 
 async function popupChecks(run) {
@@ -149,6 +152,44 @@ async function popupChecks(run) {
     check('toggle choice is remembered', await popup("!document.getElementById('redactToggle').checked"));
     check('paused job is offered', await popup("!document.getElementById('resumeBox').classList.contains('hidden') && document.getElementById('resumeText').textContent.startsWith('0 pages saved')"));
     await run("CatClonerStore.deleteJob('x')");
+}
+
+// Buttons: what they open is saved, nothing is written to the server, and the copy works from disk.
+async function buttonChecks(run, { openTab, start, pages }) {
+    const before = (await fetch(`${SITE}/_requests`).then(r => r.json())).length;
+    const tabId = await openTab(`${SITE}/botoes.html`);
+    const files = await start(tabId, { pageLimit: 10, maxDepth: 1, clickButtons: true });
+    const log = (await fetch(`${SITE}/_requests`).then(r => r.json())).slice(before);
+    const report = JSON.parse(files['clone-report.json']);
+    const skipped = report.pages.flatMap(page => page.skippedButtons || []);
+    check('nothing is written to the server', !log.some(line => line.startsWith('POST') || line.includes('/confirmado')));
+    check('delete button reported as destructive', skipped.some(entry => entry.label === 'Excluir' && entry.reason === 'destructive'));
+    check('click limit reported', skipped.some(entry => entry.reason === 'click limit'));
+    check('a button shared by two pages is clicked once', log.filter(line => line.includes('/menu-clicado')).length === 1);
+    check('download button saved as a file', Object.keys(files).some(n => /assets\/files\/.*(extra|baixar)/.test(n)));
+
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'duck-copy-'));
+    const zip = await JSZip.loadAsync(await run('__zips.at(-1)'), { base64: true });
+    for (const name of Object.keys(zip.files).filter(n => !zip.files[n].dir)) {
+        fs.mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });
+        fs.writeFileSync(path.join(folder, name), await zip.files[name].async('nodebuffer'));
+    }
+    const address = 'file:///' + folder.replace(/\\/g, '/') + '/index.html';
+    const target = await fetch(`http://127.0.0.1:${PORT}/json/new?${address}`, { method: 'PUT' }).then(r => r.json());
+    const copy = await connect(target.webSocketDebuggerUrl);
+    await sleep(1000);
+    const press = text => copy(`[...document.querySelectorAll('button')].find(b => b.textContent === '${text}').click(); new Promise(r => setTimeout(r, 800))`);
+    const windowText = () => copy("document.getElementById('duck-window')?.innerText || ''");
+    await press('Ver pudim');
+    check('offline: modal recipe opens', (await windowText()).includes('leite condensado'));
+    await copy("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    check('offline: Escape closes it', await windowText() === '');
+    await press('Aba de molhos');
+    check('offline: tab content opens', (await windowText()).includes('MOLHO BRANCO'));
+    await copy("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))");
+    await press('Abrir pao');
+    check('offline: navigation button reaches the saved page', await copy("location.protocol === 'file:' && document.querySelector('h1').textContent.startsWith('P')"));
+    fs.rmSync(folder, { recursive: true, force: true });
 }
 
 // Cases that arrive with whole-site capture.

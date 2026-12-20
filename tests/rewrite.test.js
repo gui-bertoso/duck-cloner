@@ -13,3 +13,7 @@ test('dollar sequences survive', () => {
 test('unknown link is untouched', () => {
     assert.equal(rewriteLinks('<a href="https://b.com/">', map), '<a href="https://b.com/">');
 });
+
+test('button destinations are rewritten too', () => {
+    assert.equal(rewriteLinks('<button data-dc-go="https://a.com/r?id=1&amp;v=2">', map), '<button data-dc-go="p_1.html">');
+});

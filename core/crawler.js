@@ -84,7 +84,11 @@
             await hooks.showOverlay(tabId);
         }
 
+        const clicked = new Map();
+
         async function captureTab(tabId) {
+            // Buttons are numbered before the copy is taken, so the numbers are in it.
+            const buttons = job.clickButtons ? await global.CatClonerExplorer.stamp(tabId) : null;
             await chrome.scripting.executeScript({ target: { tabId }, files: [...global.CatClonerCapture.FILES] });
             const [result] = await chrome.scripting.executeScript({
                 target: { tabId },
@@ -93,12 +97,16 @@
             });
             if (!result?.result) throw new Error('Could not extract page data.');
             if (isCaptchaUrl(result.result.url)) throw new Error('The site blocked the capture with a verification page.');
-            return result.result;
+            const data = result.result;
+            if (buttons && sameSite(data.url)) {
+                data.explored = await global.CatClonerExplorer.explore(tabId, data.url, buttons, { redact: job.redact, seen: clicked, assertWanted });
+            }
+            return data;
         }
 
         async function capture(item) {
             const mainTab = await chrome.tabs.get(mainTabId).catch(() => null);
-            if (item.order === 0 && mainTab && queue.withoutHash(mainTab.url) === item.url) {
+            if (!job.clickButtons && item.order === 0 && mainTab && queue.withoutHash(mainTab.url) === item.url) {
                 await solveCaptcha(mainTabId);
                 return captureTab(mainTabId);
             }
@@ -259,11 +267,16 @@
                     const contentKey = global.CatClonerCore.stableHash(data.html);
                     const page = queue.resolvePage(pageMap, item.url, data.url, item.order === 0, contentKey, contentMap);
                     if (!page.duplicate) {
-                        await downloadAll(data.assets);
-                        for (const url of data.attachments) await addAttachment(url, pageMap);
-                        await store.savePage(jobId, { url: item.url, finalUrl: data.url, filename: page.filename, html: data.html, diagnostics: data.diagnostics });
+                        const extra = data.explored || { marks: [], fragments: [], links: [], attachments: [], assets: [], skipped: [] };
+                        await downloadAll([...data.assets, ...extra.assets]);
+                        for (const url of new Set([...data.attachments, ...extra.attachments])) await addAttachment(url, pageMap);
+                        await store.savePage(jobId, {
+                            url: item.url, finalUrl: data.url, filename: page.filename,
+                            html: data.explored ? global.CatClonerExplorer.rewire(data.html, extra) : data.html,
+                            diagnostics: data.diagnostics, skippedButtons: extra.skipped
+                        });
                         pageFiles.add(page.filename);
-                        await queuePages(data.links, item.depth + 1, pageMap);
+                        await queuePages([...data.links, ...extra.links], item.depth + 1, pageMap);
                     }
                     job.contentMap = contentMap;
                     if (item.order === 0) job.title = data.title;

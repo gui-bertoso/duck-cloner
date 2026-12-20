@@ -28,6 +28,7 @@ http.createServer((request, response) => {
     if (url.pathname === '/extras.html') {
         return send(200, types['.html'], html('Extras', '<a href="bolo.pdf">PDF</a> <a href="/baixar?id=7">Baixar</a> <a href="lento.html">Lento</a> <a href="logout">Sair</a> <a href="/receita/excluir/3">Excluir</a>'));
     }
+    if (['/apagado', '/gravar', '/confirmado', '/menu-clicado'].includes(url.pathname)) return send(200, 'text/plain', 'ok');
     if (url.pathname === '/baixar') return send(200, types['.pdf'], '%PDF-1.4 anexo', { 'content-disposition': 'attachment; filename="extra.pdf"' });
     if (url.pathname === '/bolo.pdf') return send(200, types['.pdf'], '%PDF-1.4 bolo');
     if (url.pathname === '/lento.html') {

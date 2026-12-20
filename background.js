@@ -1,6 +1,6 @@
 importScripts(
     'core/core.js', 'core/assets.js', 'core/capture.js', 'core/queue.js', 'core/store.js',
-    'core/guard.js', 'core/probe.js', 'core/sitemap.js', 'engines/linkEngine.js', 'core/crawler.js', 'core/zipEngine.js', 'engines/privacyEngine.js', 'core/flowEngine.js'
+    'core/guard.js', 'core/clickRules.js', 'core/explorer.js', 'core/probe.js', 'core/sitemap.js', 'engines/linkEngine.js', 'core/crawler.js', 'core/zipEngine.js', 'engines/privacyEngine.js', 'core/flowEngine.js'
 );
 
 console.log(`duckCloner ${CatClonerCore.version} initialized.`);
@@ -50,6 +50,7 @@ const startJob = (tabId, options = {}) => claim(tabId, async () => {
         pageLimit: options.wholeSite ? null : clamp(options.pageLimit, 1, 100, 6),
         maxDepth: options.wholeSite ? null : clamp(options.maxDepth, 0, 5, 1),
         redact: options.redact !== false,
+        clickButtons: options.clickButtons === true,
         pageMap: {},
         state: 'running',
         createdAt: new Date().toISOString()

@@ -28,5 +28,17 @@
     const release = tabId => { tabs.delete(tabId); return apply(); };
     const clear = () => chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: FILTERS.map((_, index) => index + 1) });
 
-    global.CatClonerGuard = Object.freeze({ apply, watch, release, clear });
+    // While buttons are being clicked, the tab may only read from the server.
+    const READ_ONLY_RULE = 100000;
+    const readOnly = tabId => chrome.declarativeNetRequest.updateSessionRules({
+        removeRuleIds: [READ_ONLY_RULE],
+        addRules: [{
+            id: READ_ONLY_RULE,
+            action: { type: 'block' },
+            condition: { requestMethods: ['post', 'put', 'patch', 'delete'], resourceTypes: [...TYPES, 'ping'], tabIds: [tabId] }
+        }]
+    });
+    const writable = () => chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [READ_ONLY_RULE] });
+
+    global.CatClonerGuard = Object.freeze({ apply, watch, release, clear, readOnly, writable });
 })(globalThis);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.2.0 — 2026-12-19
+
+- **Click buttons** option (off by default): recipes and other content behind buttons are saved and the buttons work offline.
+- While clicking, the tab can only read from the server; delete, buy, sign-out and form buttons are skipped and listed in the report.
+
 ## 5.1.0 — 2026-12-19
 
 - **Whole site** mode: no page or depth limit, also fed by the sitemap.

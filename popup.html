@@ -10,7 +10,7 @@
   <main class="app-shell">
     <header class="topbar">
       <div class="brand"><img src="icons/duck.png" width="38" height="38" alt=""><h1>duckCloner</h1></div>
-      <span id="version" class="version">5.1.0</span>
+      <span id="version" class="version">5.2.0</span>
     </header>
     <section class="page-context" aria-label="Current page">
       <span class="section-label">CURRENT PAGE</span>
@@ -45,6 +45,7 @@
       <button id="flowResetBtn" class="secondary-button danger" type="button" disabled>Clear recording</button>
       <p class="footnote">Stable pages are saved automatically while recording. Use sample data and review captures before sharing.</p>
     </section>
+    <label class="redact-option" for="clickToggle"><span>Click buttons<small>Clicks buttons while logged in. Sign out first on sites you manage.</small></span><input id="clickToggle" type="checkbox" role="switch"></label>
     <label class="redact-option" for="redactToggle"><span>Hide personal data<small>Passwords and typed fields are always removed.</small></span><input id="redactToggle" type="checkbox" role="switch" checked></label>
     <p id="feedback" class="feedback hidden" role="status"></p>
     <section id="statusMessage" class="capture-status hidden" aria-live="polite" aria-label="Capture progress">

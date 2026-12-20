@@ -33,6 +33,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     let flowCount = 0;
 
     const redactToggle = $('redactToggle');
+    const clickToggle = $('clickToggle');
     const wholeSiteToggle = $('wholeSite');
     wholeSiteToggle.addEventListener('change', () => {
         pageLimitInput.disabled = maxDepthInput.disabled = wholeSiteToggle.checked;
@@ -137,7 +138,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             pageLimit: clampNumber(pageLimitInput.value, 1, 100, 6),
             maxDepth: clampNumber(maxDepthInput.value, 0, 5, 1),
             redact: redactToggle.checked,
-            wholeSite: wholeSiteToggle.checked
+            wholeSite: wholeSiteToggle.checked,
+            clickButtons: clickToggle.checked
         };
         pageLimitInput.value = options.pageLimit;
         maxDepthInput.value = options.maxDepth;
@@ -184,7 +186,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch (_) { resumeBox.classList.add('hidden'); }
     }
     function setRunning(running) {
-        redactToggle.disabled = running;
+        redactToggle.disabled = clickToggle.disabled = running;
         cloneBtn.disabled = running || !hasWebPage;
         snapshotModeBtn.disabled = running;
         flowModeBtn.disabled = running;
@@ -203,6 +205,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         flowModeBtn.setAttribute('aria-pressed', String(flow));
         snapshotPanel.classList.toggle('hidden', flow);
         flowPanel.classList.toggle('hidden', !flow);
+        clickToggle.closest('label').classList.toggle('hidden', flow);
         setFeedback('');
         if (persist) chrome.storage.local.set({ catClonerPopupMode: mode }).catch(() => {});
     }
