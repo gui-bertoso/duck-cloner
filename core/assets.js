@@ -1,12 +1,12 @@
 (function initializeAssets(global) {
     'use strict';
 
-    const FOLDERS = { css: 'css', image: 'images', font: 'fonts', video: 'videos', misc: 'misc' };
-    const FALLBACK_EXTENSIONS = { css: 'css', image: 'png', font: 'woff2', video: 'mp4', misc: 'bin' };
+    const FOLDERS = { css: 'css', image: 'images', font: 'fonts', video: 'videos', file: 'files', misc: 'misc' };
+    const FALLBACK_EXTENSIONS = { css: 'css', image: 'png', font: 'woff2', video: 'mp4', file: 'bin', misc: 'bin' };
 
-    function localPathFor(absoluteUrl, type) {
+    function localPathFor(absoluteUrl, type, name) {
         const kind = FOLDERS[type] ? type : 'misc';
-        const lastSegment = new URL(absoluteUrl).pathname.split('/').pop() || 'asset';
+        const lastSegment = name || new URL(absoluteUrl).pathname.split('/').pop() || 'asset';
         const originalExtension = /\.([a-z0-9]{1,8})$/i.exec(lastSegment)?.[1].toLowerCase();
         const extension = kind === 'css' ? 'css' : (originalExtension || FALLBACK_EXTENSIONS[kind]);
         const base = lastSegment.replace(/[^a-z0-9._-]/gi, '_').substring(0, 32);
@@ -56,7 +56,9 @@
             const controller = new AbortController();
             const abort = () => controller.abort();
             signal?.addEventListener('abort', abort);
-            const timeout = setTimeout(abort, 15000 + attempt * 5000);
+            // Attachments and videos can be large; the limit covers the whole body.
+            const patience = asset.type === 'file' || asset.type === 'video' ? 300000 : 15000;
+            const timeout = setTimeout(abort, patience + attempt * 5000);
             try {
                 if (signal?.aborted) throw new Error('Download canceled');
                 const response = await fetch(asset.originalUrl, {

@@ -16,10 +16,10 @@
     ]);
 
     // Scroll through the page so that lazy content gets rendered.
-    async function loadLazyContent() {
+    async function loadLazyContent(maxScrolls) {
         const startY = window.scrollY;
         let previousHeight = 0;
-        for (let step = 0; step < 20; step++) {
+        for (let step = 0; step < maxScrolls; step++) {
             const height = Math.max(document.body?.scrollHeight || 0, document.documentElement.scrollHeight);
             const nextY = Math.min((step + 1) * Math.max(window.innerHeight * 0.85, 600), height);
             window.scrollTo(0, nextY);
@@ -32,8 +32,8 @@
         return startY;
     }
 
-    async function capturePage({ redact = true, lazy = true } = {}) {
-        const startY = lazy ? await loadLazyContent() : null;
+    async function capturePage({ redact = true, lazy = true, maxScrolls = 20 } = {}) {
+        const startY = lazy ? await loadLazyContent(maxScrolls) : null;
         const snapshot = global.CatClonerHtmlEngine.createSnapshot(document);
         if (lazy) window.scrollTo(0, startY);
         const registry = global.CatClonerAssets.createRegistry(document.baseURI);
@@ -45,6 +45,7 @@
         global.CatClonerCssEngine.processInlineStyles(snapshot, registry.register);
         global.CatClonerVideoEngine.process(snapshot, registry.register);
         const links = global.CatClonerLinkEngine.discover(snapshot, location.href, 500);
+        const attachments = global.CatClonerLinkEngine.attachments(snapshot, location.href);
         snapshot.querySelectorAll('a[href], area[href]').forEach(anchor => {
             const href = anchor.getAttribute('href');
             if (href.startsWith('#')) return;
@@ -61,6 +62,7 @@
             productTitle: document.querySelector('h1,[itemprop="name"]')?.textContent?.trim() || '',
             html: doctype + snapshot.documentElement.outerHTML,
             links,
+            attachments,
             assets,
             diagnostics: {
                 textLength: snapshot.body?.textContent?.trim().length || 0,

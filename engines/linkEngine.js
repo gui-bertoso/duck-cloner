@@ -2,8 +2,12 @@
     'use strict';
 
     const TRACKING_PARAMS = /^(utm_.+|fbclid|gclid|dclid|mc_.+|ref_|referrer|source)$/i;
-    const BLOCKED_ROUTES = /\/(?:login|logout|signin|signup|account|checkout|payment|oauth|auth)(?:\/|$)/i;
-    const FILE_ROUTES = /\.(?:jpe?g|png|gif|webp|avif|svg|css|js|mjs|json|xml|pdf|zip|rar|7z|mp[34]|webm|woff2?|ttf|otf)(?:$|\?)/i;
+    const ATTACHMENT = /\.(?:pdf|zip|rar|7z|docx?|xlsx?|pptx?|odt|ods|epub|csv|txt|mp[34]|webm|jpe?g|png|gif|webp|avif|svg)$/i;
+    const PAGE_RESOURCE = /\.(?:css|js|mjs|json|xml|woff2?|ttf|otf)$/i;
+    // Visiting these could change something in the user's account. Whole words only.
+    const BLOCKED = new Set(('login logout signin signout signup account checkout payment oauth auth delete remove unsubscribe subscribe '
+        + 'buy cart cancel submit send pay logoff excluir remover apagar sair comprar carrinho pagar assinar cancelar enviar').split(' '));
+    const ACTION_PARAMS = /^(?:action|do|acao)$/i;
 
     function normalize(value, baseUrl) {
         try {
@@ -18,9 +22,25 @@
         } catch (_) { return null; }
     }
 
+    function isBlocked(url) {
+        const word = value => BLOCKED.has(String(value).toLowerCase());
+        if (url.pathname.split('/').some(segment => word(segment.replace(/\.(?:html?|php|aspx?|jsp)$/i, '')))) return true;
+        return Array.from(url.searchParams).some(([key, value]) => word(key) || (ACTION_PARAMS.test(key) && word(value)));
+    }
+
+    function classify(value, pageUrl) {
+        const href = normalize(value, pageUrl);
+        if (!href) return 'external';
+        const url = new URL(href);
+        if (isBlocked(url)) return 'blocked';
+        if (ATTACHMENT.test(url.pathname)) return 'attachment';
+        if (PAGE_RESOURCE.test(url.pathname) || url.origin !== new URL(pageUrl).origin) return 'external';
+        return 'page';
+    }
+
     function score(url, anchorText) {
         let value = 0;
-        if (/product|produto|item|detail|artigo|article|post/i.test(url.pathname)) value += 30;
+        if (/product|produto|item|detail|artigo|article|post|receita|recipe/i.test(url.pathname)) value += 30;
         if (/-i\.\d+\.\d+/i.test(url.pathname)) value += 50;
         if (/comprar|buy|saiba mais|ver produto|details/i.test(anchorText || '')) value += 15;
         value += Math.min(15, url.pathname.split('/').filter(Boolean).length * 3);
@@ -31,17 +51,18 @@
     function discover(snapshot, pageUrl, limit = 500) {
         const current = new URL(pageUrl);
         const candidates = [];
-        snapshot.querySelectorAll('a[href], area[href]').forEach(anchor => {
-            candidates.push({ value: anchor.getAttribute('href'), text: anchor.textContent?.trim() || '' });
+        snapshot.querySelectorAll('a[href], area[href], link[rel="next"][href]').forEach(anchor => {
             const raw = anchor.getAttribute('href');
+            candidates.push({ value: raw, text: anchor.textContent?.trim() || '' });
             if (raw.startsWith('#')) return;
             const absolute = normalize(raw, pageUrl);
             if (absolute && new URL(absolute).origin === current.origin) {
                 anchor.setAttribute('href', absolute + new URL(raw, pageUrl).hash);
             }
         });
-        snapshot.querySelectorAll('[data-href], [data-url], [data-link], [data-route], [routerlink]').forEach(element => {
-            ['data-href', 'data-url', 'data-link', 'data-route', 'routerlink'].forEach(attribute => {
+        const dataAttributes = ['data-href', 'data-url', 'data-link', 'data-route', 'routerlink'];
+        snapshot.querySelectorAll(dataAttributes.map(name => `[${name}]`).join(', ')).forEach(element => {
+            dataAttributes.forEach(attribute => {
                 if (element.getAttribute(attribute)) candidates.push({ value: element.getAttribute(attribute), text: element.textContent?.trim() || '' });
             });
         });
@@ -49,15 +70,27 @@
         const unique = new Map();
         for (const candidate of candidates) {
             const href = normalize(candidate.value, pageUrl);
-            if (!href || unique.has(href)) continue;
+            if (!href || unique.has(href) || classify(href, pageUrl) !== 'page') continue;
+            if (href === normalize(pageUrl, pageUrl)) continue;
             const url = new URL(href);
-            if (url.origin !== current.origin || href === normalize(pageUrl, pageUrl)) continue;
-            if (BLOCKED_ROUTES.test(url.pathname) || FILE_ROUTES.test(url.pathname)) continue;
             if (current.hostname.includes('shopee') && !/-i\.\d+\.\d+/i.test(url.pathname)) continue;
             unique.set(href, score(url, candidate.text));
         }
         return Array.from(unique.entries()).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([href]) => href);
     }
 
-    global.CatClonerLinkEngine = Object.freeze({ discover, normalize });
+    // Files linked from the page. Their links are made absolute so they can be pointed at the local copy.
+    function attachments(snapshot, pageUrl) {
+        const found = new Set();
+        snapshot.querySelectorAll('a[href], area[href]').forEach(anchor => {
+            const raw = anchor.getAttribute('href');
+            if (raw.startsWith('#') || classify(raw, pageUrl) !== 'attachment') return;
+            const href = normalize(raw, pageUrl);
+            anchor.setAttribute('href', href);
+            found.add(href);
+        });
+        return Array.from(found);
+    }
+
+    global.CatClonerLinkEngine = Object.freeze({ discover, attachments, classify, normalize });
 })(globalThis);

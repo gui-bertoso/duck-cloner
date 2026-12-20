@@ -2,6 +2,7 @@
     'use strict';
 
     const CONCURRENCY = 10;
+    const PACE = 500;
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     const isCaptchaUrl = value => /\/verify\/(?:captcha|traffic)(?:\/|\?|$)/i.test(value || '');
 
@@ -57,7 +58,7 @@
         if (!items.length) items = [{ url: queue.withoutHash(job.startUrl), depth: 0, state: 'pending', order: 0 }];
         await store.saveItems(jobId, items);
 
-        const saved = new Set((await store.listAssets(jobId)).filter(record => record.blob).map(record => record.url));
+        const saved = new Map((await store.listAssets(jobId)).filter(record => record.blob).map(record => [record.url, record.localPath]));
         const inFlight = new Set();
         // Counted by file, so a page captured again after a crash is not counted twice.
         const pageFiles = new Set((await store.listPages(jobId)).map(page => page.filename));
@@ -81,7 +82,7 @@
             await chrome.scripting.executeScript({ target: { tabId }, files: [...global.CatClonerCapture.FILES] });
             const [result] = await chrome.scripting.executeScript({
                 target: { tabId },
-                args: [{ redact: job.redact }],
+                args: [{ redact: job.redact, maxScrolls: job.pageLimit === null ? 200 : 20 }],
                 func: options => CatClonerCapture.capturePage(options)
             });
             if (!result?.result) throw new Error('Could not extract page data.');
@@ -143,7 +144,7 @@
                 }
                 assertActive();
                 await store.saveAsset(jobId, { ...record, blob });
-                saved.add(url);
+                saved.set(url, asset.localPath);
             } catch (error) {
                 assertActive();
                 await store.saveAsset(jobId, { ...record, error: error instanceof Error ? error.message : String(error) });
@@ -157,6 +158,59 @@
             }));
         }
 
+        // Waits in small slices so that Pause answers at once.
+        async function pause(ms) {
+            const until = Date.now() + ms;
+            while (Date.now() < until) {
+                assertActive();
+                await wait(Math.min(500, until - Date.now()));
+            }
+        }
+
+        // Ask what the address is before opening a tab: a file would start a browser download.
+        async function probe(url) {
+            for (let attempt = 0; ; attempt++) {
+                assertActive();
+                let response;
+                try {
+                    response = await fetch(url, { method: 'HEAD', credentials: 'include', signal: hooks.signal });
+                } catch (_) {
+                    assertActive();
+                    return { action: 'page' };
+                }
+                const decision = global.CatClonerProbe.decide(response.status, response.headers, attempt);
+                if (decision.action !== 'wait') return { ...decision, status: response.status };
+                hooks.onProgress(`The site asked to slow down. Waiting ${Math.round(decision.waitMs / 1000)}s...`, 5);
+                await pause(decision.waitMs);
+            }
+        }
+
+        async function addAttachment(url, pageMap, filename) {
+            await download(global.CatClonerAssets.localPathFor(url, 'file', filename));
+            if (saved.has(url)) pageMap[url] = saved.get(url);
+            return saved.has(url);
+        }
+
+        const queuePages = async (links, depth, pageMap) => {
+            const known = new Set([...items.map(entry => entry.url), ...Object.keys(pageMap)]);
+            const found = queue.planEnqueue(known, links, depth, job.maxDepth)
+                .map((entry, index) => ({ ...entry, order: items.length + index }));
+            items.push(...found);
+            await store.saveItems(jobId, found);
+        };
+
+        // The sitemap lists pages that no link reaches. Only whole-site captures use it.
+        if (job.pageLimit === null && !job.sitemapDone) {
+            hooks.onProgress('Reading the sitemap...', 3);
+            const listed = await global.CatClonerSitemap.discover(new URL(job.startUrl).origin, hooks.signal);
+            assertActive();
+            const links = listed.filter(url => global.CatClonerLinkEngine.classify(url, job.startUrl) === 'page')
+                .map(url => global.CatClonerLinkEngine.normalize(url, job.startUrl));
+            await queuePages(links, 1, job.pageMap);
+            job.sitemapDone = true;
+            await store.saveJob(job);
+        }
+
         let item;
         while (pageFiles.size < job.pageLimit && (item = queue.nextPending(items))) {
             assertActive();
@@ -165,27 +219,35 @@
             await store.saveItems(jobId, [item]);
             hooks.onProgress(`Capturing page ${pageFiles.size + 1} of up to ${job.pageLimit}...`, 5 + Math.round((pageFiles.size / job.pageLimit) * 90));
             try {
-                const data = await capture(item);
-                assertActive();
                 const pageMap = { ...job.pageMap };
-                const page = queue.resolvePage(pageMap, item.url, data.url, item.order === 0);
-                if (!page.duplicate) {
-                    await downloadAll(data.assets);
-                    await store.savePage(jobId, { url: item.url, finalUrl: data.url, filename: page.filename, html: data.html, diagnostics: data.diagnostics });
-                    pageFiles.add(page.filename);
-                    const known = new Set([...items.map(entry => entry.url), ...Object.keys(pageMap)]);
-                    const found = queue.planEnqueue(known, data.links, item.depth + 1, job.maxDepth)
-                        .map((entry, index) => ({ ...entry, order: items.length + index }));
-                    items.push(...found);
-                    await store.saveItems(jobId, found);
+                const kind = item.order === 0 ? { action: 'page' } : await probe(item.url);
+                if (kind.action === 'fail') throw new Error(`HTTP ${kind.status}`);
+                if (kind.action === 'file') {
+                    if (!await addAttachment(item.url, pageMap, kind.filename)) throw new Error('The file could not be downloaded.');
+                } else {
+                    const data = await capture(item);
+                    assertActive();
+                    const contentMap = { ...job.contentMap };
+                    const contentKey = global.CatClonerCore.stableHash(data.html);
+                    const page = queue.resolvePage(pageMap, item.url, data.url, item.order === 0, contentKey, contentMap);
+                    if (!page.duplicate) {
+                        await downloadAll(data.assets);
+                        for (const url of data.attachments) await addAttachment(url, pageMap);
+                        await store.savePage(jobId, { url: item.url, finalUrl: data.url, filename: page.filename, html: data.html, diagnostics: data.diagnostics });
+                        pageFiles.add(page.filename);
+                        await queuePages(data.links, item.depth + 1, pageMap);
+                    }
+                    job.contentMap = contentMap;
+                    if (item.order === 0) job.title = data.title;
                 }
                 job.pageMap = pageMap;
-                if (item.order === 0) job.title = data.title;
                 await store.saveJob(job);
                 item.state = 'done';
                 await store.saveItems(jobId, [item]);
+                await pause(PACE);
             } catch (error) {
                 // The start page stays pending: without it there is nothing to export.
+                if (item.state === 'done') throw error;
                 const keepPending = hooks.isCancelled() || item.order === 0;
                 item.state = keepPending ? 'pending' : 'failed';
                 item.error = error instanceof Error ? error.message : String(error);

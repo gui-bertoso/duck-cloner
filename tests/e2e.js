@@ -151,7 +151,19 @@ async function popupChecks(run) {
 }
 
 // Cases that arrive with whole-site capture.
-async function siteChecks() {}
+async function siteChecks(run, { openTab, start, lastZip, pages }) {
+    const tabId = await openTab(`${SITE}/extras.html`);
+    const tabsBefore = await run('chrome.tabs.query({}).then(tabs => tabs.length)');
+    const files = await start(tabId, { pageLimit: 20, maxDepth: 1 });
+    const names = Object.keys(files);
+    const index = files['index.html'];
+    const served = await fetch(`${SITE}/_requests`).then(r => r.json());
+    check('pdf attachment saved and linked', names.some(n => /assets\/files\/.*bolo\.pdf$/.test(n)) && /href="assets\/files\/\w+_bolo\.pdf"/.test(index));
+    check('attachment without extension saved under its name', names.some(n => /assets\/files\/.*extra\.pdf$/.test(n)) && /href="assets\/files\/\w+_extra\.pdf"/.test(index));
+    check('slow page retried and saved', pages(files).some(n => files[n].includes('<h1>Lento</h1>')));
+    check('destructive links never visited', !served.some(line => /logout|excluir/.test(line)));
+    check('no leftover tabs', await run('chrome.tabs.query({}).then(tabs => tabs.length)') === tabsBefore);
+}
 
 (async () => {
     const server = spawn(process.execPath, [path.join(repo, 'tests/fixtures/serve.js')], { stdio: 'ignore' });

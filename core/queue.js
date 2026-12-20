@@ -4,7 +4,7 @@
     const withoutHash = url => String(url).split('#')[0];
 
     function planEnqueue(knownUrls, links, depth, maxDepth) {
-        if (depth > maxDepth) return [];
+        if (maxDepth !== null && depth > maxDepth) return [];
         const seen = new Set(knownUrls);
         const items = [];
         for (const link of links || []) {
@@ -19,17 +19,19 @@
     const recover = items => items.map(item => item.state === 'active' ? { ...item, state: 'pending' } : item);
     const nextPending = items => items.find(item => item.state === 'pending');
 
-    function resolvePage(pageMap, requestedUrl, finalUrl, isStart) {
+    function resolvePage(pageMap, requestedUrl, finalUrl, isStart, contentKey, contentMap) {
         const requested = withoutHash(requestedUrl);
         const final = withoutHash(finalUrl);
         if (Object.hasOwn(pageMap, final)) {
             pageMap[requested] = pageMap[final];
             return { filename: pageMap[final], duplicate: true };
         }
-        const filename = isStart ? 'index.html' : `p_${global.CatClonerCore.stableHash(requested)}.html`;
+        const twin = contentKey && contentMap[contentKey];
+        const filename = twin || (isStart ? 'index.html' : `p_${global.CatClonerCore.stableHash(requested)}.html`);
         pageMap[requested] = filename;
         pageMap[final] = filename;
-        return { filename, duplicate: false };
+        if (contentKey) contentMap[contentKey] = filename;
+        return { filename, duplicate: Boolean(twin) };
     }
 
     global.CatClonerQueue = Object.freeze({ withoutHash, planEnqueue, recover, nextPending, resolvePage });

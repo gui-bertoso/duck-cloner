@@ -1,6 +1,6 @@
 importScripts(
     'core/core.js', 'core/assets.js', 'core/capture.js', 'core/queue.js', 'core/store.js',
-    'core/crawler.js', 'core/zipEngine.js', 'engines/privacyEngine.js', 'core/flowEngine.js'
+    'core/probe.js', 'core/sitemap.js', 'engines/linkEngine.js', 'core/crawler.js', 'core/zipEngine.js', 'engines/privacyEngine.js', 'core/flowEngine.js'
 );
 
 console.log(`duckCloner ${CatClonerCore.version} initialized.`);
