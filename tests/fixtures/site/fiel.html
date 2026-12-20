@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Fiel</title><style id="vazio"></style></head><body>
+<h1 id="inserida">Pão de fidelidade</h1><p id="adotada">adotada</p>
+<p>Receita de teste com texto suficiente para a captura considerar a pagina pronta. Misture os ingredientes, leve ao forno a 180 graus e sirva.</p>
+<p class="user-name">Nome Particular</p><p class="address">Rua Particular</p>
+<div contenteditable>Rascunho Particular</div>
+<x-closed></x-closed>
+<div id="host"></div>
+<canvas id="desenho" width="40" height="20"></canvas>
+<canvas id="alheio" width="40" height="20"></canvas>
+<iframe src="quadro.html" width="300" height="200"></iframe>
+<iframe src="http://localhost:8123/quadro.html" width="300" height="100"></iframe>
+<iframe src="fiel.html" width="200" height="100"></iframe>
+<table><tbody id="linhas"></tbody></table>
+<div><button type="button" id="linha">Ver linha</button></div>
+<script>
+document.getElementById('vazio').sheet.insertRule('#inserida { color: rgb(1, 2, 3); }');
+const sheet = new CSSStyleSheet(); sheet.replaceSync('#adotada { color: rgb(4, 5, 6); }'); document.adoptedStyleSheets = [sheet];
+document.querySelector('x-closed').attachShadow({mode:'closed'}).innerHTML = '<b>hidden</b>';
+const root = document.getElementById('host').attachShadow({ mode: 'open' });
+const inner = new CSSStyleSheet(); inner.replaceSync('b { color: rgb(7, 8, 9); }'); root.adoptedStyleSheets = [inner];
+root.innerHTML = '<b>NA SOMBRA</b> <span>ana@site.com</span> <img src="bolo.svg" alt="s"> <input value="segredo-da-sombra">';
+document.getElementById('desenho').getContext('2d').fillRect(0, 0, 40, 20);
+const foreign = new Image(); foreign.onload = () => document.getElementById('alheio').getContext('2d').drawImage(foreign, 0, 0); foreign.src = 'http://localhost:8123/bolo.svg';
+document.getElementById('linha').onclick = () => { const row = document.createElement('tr'); row.innerHTML = '<td>CELULA DA TABELA</td>'; document.getElementById('linhas').append(row); };
+</script>
+</body></html>

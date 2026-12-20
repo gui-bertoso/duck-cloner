@@ -15,7 +15,8 @@
     }
 
     function redactRenderedText(snapshot) {
-        const walker = snapshot.createTreeWalker(snapshot.body || snapshot.documentElement, NodeFilter.SHOW_TEXT);
+        const owner = snapshot.ownerDocument || snapshot;
+        const walker = owner.createTreeWalker(snapshot.body || snapshot.documentElement || snapshot, NodeFilter.SHOW_TEXT);
         const nodes = [];
         while (walker.nextNode()) nodes.push(walker.currentNode);
         nodes.forEach(node => {

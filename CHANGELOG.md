@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.3.0 — 2026-12-20
+
+- Styles added by scripts, open shadow DOM, canvas drawings and same-site frames are saved. What cannot be saved is announced in place.
+- `_indice.html`: an index of pages and files with a search that ignores accents.
+- Table rows and list items revealed by buttons keep their structure.
+- Canvas drawings are saved as images, so personal data drawn on them is not hidden.
+
 ## 5.2.0 — 2026-12-19
 
 - **Click buttons** option (off by default): recipes and other content behind buttons are saved and the buttons work offline.

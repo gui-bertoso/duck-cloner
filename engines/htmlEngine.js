@@ -1,9 +1,9 @@
 (function initializeHtmlEngine(global) {
     'use strict';
 
-    function createSnapshot(sourceDocument) {
+    function createSnapshot(sourceDocument, html = sourceDocument.documentElement.outerHTML) {
         const snapshot = new DOMParser().parseFromString(
-            `<!doctype html>${sourceDocument.documentElement.outerHTML}`,
+            `<!doctype html>${html}`,
             'text/html'
         );
         snapshot.getElementById('catcloner-working-overlay')?.remove();

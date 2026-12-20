@@ -12,7 +12,10 @@
                     break;
                 }
             }
-            if (bestSource && bestSource.includes(',')) {
+            if (/^data:/i.test(bestSource)) {
+                // The comma separates the metadata from the embedded image.
+                if (element.tagName === 'IMG') element.setAttribute('src', bestSource);
+            } else if (bestSource && bestSource.includes(',')) {
                 const parts = bestSource.split(',').map(part => {
                     const match = part.trim().match(/^(\S+)(.*)$/);
                     if (!match) return part;

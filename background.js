@@ -103,7 +103,8 @@ async function runJob(job, tabId) {
             await chrome.downloads.download({ url, filename, conflictAction: 'uniquify', saveAs: false });
         }
         await CatClonerStore.deleteJob(job.id);
-        onProgress(zip.failures ? `Clone finished with ${zip.failures} missing resource(s).` : 'Clone complete!', 100);
+        const done = zip.failures ? `Clone finished with ${zip.failures} missing resource(s).` : 'Clone complete!';
+        onProgress(zip.blobUrls.length > 1 ? `${done} Extract every part into the same folder.` : done, 100);
     } catch (error) {
         // Keep what was captured so the user can resume. A discard already removed it.
         const current = await CatClonerStore.currentJob();

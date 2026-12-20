@@ -46,7 +46,11 @@
                 path: page.filename,
                 size: page.size,
                 load: async () => {
-                    const saved = global.CatClonerRewrite.rewriteLinks((await store.getPage(jobId, page.url)).html, job.pageMap);
+                    let saved = global.CatClonerRewrite.rewriteLinks((await store.getPage(jobId, page.url)).html, job.pageMap);
+                    if (page.filename === 'index.html') {
+                        const link = '<a href="_indice.html" style="position:fixed;right:12px;bottom:12px;z-index:2147483646;padding:8px 12px;border-radius:8px;background:#101215;color:#f5b942;font:600 13px system-ui,sans-serif;text-decoration:none">Index</a>';
+                        saved = saved.includes('</body>') ? saved.replace('</body>', () => `${link}</body>`) : saved + link;
+                    }
                     if (!/ data-dc-(?:go|show)="/.test(saved)) return saved;
                     const tag = '<script src="duck-runtime.js"></script>';
                     return saved.includes('</body>') ? saved.replace('</body>', () => `${tag}</body>`) : saved + tag;
@@ -54,8 +58,14 @@
             }));
         const ready = (path, data) => ({ path, size: data.size ?? data.length, load: async () => data });
         const runtime = await (await fetch('core/offlineRuntime.js')).text();
+        const listed = [
+            ...pages.map(page => ({ file: page.filename, title: page.title || page.filename, text: page.text || '', kind: 'page' })),
+            ...assets.filter(asset => asset.blob && asset.type === 'file')
+                .map(asset => ({ file: asset.localPath, title: asset.localPath.split('/').pop().replace(/^[a-z0-9]+_/, ''), text: '', kind: 'file' }))
+        ];
         const entries = [
             ...html.slice(0, 1),
+            ready('_indice.html', global.CatClonerIndexPage.build(listed)),
             ready('duck-runtime.js', runtime),
             ready('clone-report.json', report),
             ...html.slice(1),

@@ -161,7 +161,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             statusHint.textContent = captcha
                 ? 'Complete verification in the page to continue.'
                 : 'Keep the page open until the download starts.';
-            if (progress === 100) { resetUI(); setFeedback('ZIP download started.'); }
+            if (progress === 100) { resetUI(); setFeedback(/same folder/.test(request.text || '') ? request.text : 'ZIP download started.'); }
         } else if (request.action === 'cloneFailed') {
             resetUI();
             setFeedback(request.error || 'Capture failed. Try again.', true);

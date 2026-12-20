@@ -273,7 +273,8 @@
                         await store.savePage(jobId, {
                             url: item.url, finalUrl: data.url, filename: page.filename,
                             html: data.explored ? global.CatClonerExplorer.rewire(data.html, extra) : data.html,
-                            diagnostics: data.diagnostics, skippedButtons: extra.skipped
+                            diagnostics: data.diagnostics, skippedButtons: extra.skipped,
+                            title: data.indexTitle, text: data.text
                         });
                         pageFiles.add(page.filename);
                         await queuePages([...data.links, ...extra.links], item.depth + 1, pageMap);

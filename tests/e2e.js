@@ -67,7 +67,7 @@ async function main(run) {
         for (const name of Object.keys(zip.files)) if (!zip.files[name].dir) files[name] = await zip.files[name].async('string');
         return files;
     };
-    const pages = files => Object.keys(files).filter(name => name.endsWith('.html'));
+    const pages = files => Object.keys(files).filter(name => name.endsWith('.html') && name !== '_indice.html');
     const start = async (tabId, options) => {
         await run(`startJob(${tabId}, ${JSON.stringify(options)})`);
         await settle();
@@ -129,6 +129,7 @@ async function main(run) {
     await popupChecks(run);
     await siteChecks(run, { openTab, start, settle, lastZip, pages, status });
     await buttonChecks(run, { openTab, start, pages });
+    await fidelityChecks(run, { openTab, start });
 }
 
 async function popupChecks(run) {
@@ -192,6 +193,56 @@ async function buttonChecks(run, { openTab, start, pages }) {
     await press('Abrir pao');
     check('offline: navigation button reaches the saved page', await copy("location.protocol === 'file:' && document.querySelector('h1').textContent.startsWith('P')"));
     fs.rmSync(folder, { recursive: true, force: true });
+}
+
+// Opens a saved copy from disk and hands it to `look`.
+async function openCopy(run, look) {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'duck-copy-'));
+    const zip = await JSZip.loadAsync(await run('__zips.at(-1)'), { base64: true });
+    for (const name of Object.keys(zip.files).filter(n => !zip.files[n].dir)) {
+        fs.mkdirSync(path.dirname(path.join(folder, name)), { recursive: true });
+        fs.writeFileSync(path.join(folder, name), await zip.files[name].async('nodebuffer'));
+    }
+    const open = async file => {
+        const address = 'file:///' + folder.replace(/\\/g, '/') + '/' + file;
+        const target = await fetch(`http://127.0.0.1:${PORT}/json/new?${address}`, { method: 'PUT' }).then(r => r.json());
+        const page = await connect(target.webSocketDebuggerUrl);
+        await sleep(1000);
+        return page;
+    };
+    try { await look(open); } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+}
+
+// What only exists in memory must be in the copy, and the index must find it.
+async function fidelityChecks(run, { openTab, start }) {
+    const tabId = await openTab(`${SITE}/fiel.html`);
+    const files = await start(tabId, { pageLimit: 1, maxDepth: 0, clickButtons: true });
+    const source = files['index.html'];
+    check('index omits private fields', !files['_indice.html'].includes('Particular'));
+    const diagnostics = JSON.parse(files['clone-report.json']).pages[0].diagnostics;
+    check('report warns about canvas and closed shadows', diagnostics.closedShadow === 1 && /not redacted/.test(diagnostics.canvasWarning));
+    check('recursive frame is skipped', (source.match(/Pão de fidelidade/g) || []).length === 1);
+    check('typed values in shadow roots and frames are removed', !source.includes('segredo-da-sombra') && !source.includes('campo-do-quadro'));
+    await openCopy(run, async open => {
+        const page = await open('index.html');
+        const color = selector => page(`getComputedStyle(${selector}).color`);
+        check('inserted and adopted styles apply', await color("document.getElementById('inserida')") === 'rgb(1, 2, 3)' && await color("document.getElementById('adotada')") === 'rgb(4, 5, 6)');
+        check('shadow content and its style are there', await page("document.getElementById('host').shadowRoot?.textContent.includes('NA SOMBRA')") && await color("document.getElementById('host').shadowRoot.querySelector('b')") === 'rgb(7, 8, 9)');
+        check('email hidden inside the shadow root', !source.includes('ana@site.com'));
+        check('canvas saved as an image', await page("document.getElementById('desenho').tagName === 'IMG' && document.getElementById('desenho').naturalWidth === 40"));
+        check('unreadable canvas is announced', source.includes('Drawing not saved.'));
+        check('same-site frame saved with its image', await page("[...document.querySelectorAll('iframe')].some(f => f.srcdoc.includes('DENTRO DO QUADRO') && f.srcdoc.includes('assets/images/'))"));
+        check('other-site frame is announced', source.includes('Frame not saved: localhost:8123'));
+        await page("document.getElementById('linha').click(); new Promise(r => setTimeout(r, 500))");
+        check('table row revealed by a button keeps its cell', await page("document.querySelector('#duck-window td')?.textContent === 'CELULA DA TABELA'"));
+        const list = await open('_indice.html');
+        const found = await list("const q = document.getElementById('query'); q.value = 'pao de fid'; q.dispatchEvent(new Event('input')); document.querySelector('#results a')?.getAttribute('href')");
+        check('index search ignores accents and links the page', found === 'index.html');
+        await list("document.querySelector('#results a').click(); true");
+        await sleep(500);
+        check('index result opens the offline page', await list("document.getElementById('inserida')?.textContent === 'Pão de fidelidade'"));
+        check('start page links to the index', source.includes('href="_indice.html"'));
+    });
 }
 
 // Cases that arrive with whole-site capture.

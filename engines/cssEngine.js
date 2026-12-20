@@ -27,7 +27,7 @@
                 const localPath = registerAsset(url, type);
                 return localPath ? `url("${localPath}")` : match;
             });
-            if (element.tagName === 'STYLE') element.textContent = rewritten;
+            if (element.tagName === 'STYLE') element.textContent = rewritten.replace(/<\/style/gi, '<\\/style');
             else element.setAttribute('style', rewritten);
         });
     }
