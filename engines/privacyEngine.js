@@ -3,7 +3,7 @@
 
     const patterns = [
         { regex: /\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, replacement: 'user@example.com' },
-        { regex: /\b(?:\+?55\s*)?(?:\(?\d{2}\)?\s*)?9?\d{4}[-\s]?\d{4}\b/g, replacement: '(00) 00000-0000' },
+        { regex: /(?<!\w)(?:\+?55\s*)?(?:\(\d{2}\)\s*|\d{2}\s*)?9?\d{4}[-\s]?\d{4}\b/g, replacement: '(00) 00000-0000' },
         { regex: /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, replacement: '000.000.000-00' },
         { regex: /\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g, replacement: '00.000.000/0000-00' },
         { regex: /\bCEP\s*:?[\s-]*\d{5}-?\d{3}\b/gi, replacement: 'CEP 00000-000' },
