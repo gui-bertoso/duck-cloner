@@ -9,7 +9,8 @@
     "scripting",
     "downloads",
     "offscreen",
-    "storage"
+    "storage",
+    "unlimitedStorage"
   ],
   "action": {
     "default_popup": "popup.html",

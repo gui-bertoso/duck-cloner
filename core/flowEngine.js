@@ -42,44 +42,14 @@
     };
     const assertActive = () => { if (cancelled) throw new Error('FLOW_CANCELLED'); };
 
-    async function capture(tabId, engineFiles) {
+    async function capture(tabId, options) {
         assertActive();
-        await chrome.scripting.executeScript({ target: { tabId }, files: engineFiles });
-        const [result] = await chrome.scripting.executeScript({ target: { tabId }, func: () => {
-            const assets = new Map();
-            const hash = value => {
-                let number = 2166136261;
-                for (let index = 0; index < value.length; index++) { number ^= value.charCodeAt(index); number = Math.imul(number, 16777619); }
-                return (number >>> 0).toString(36).padStart(7, '0');
-            };
-            const registerAsset = (value, type) => {
-                if (!value || /^(?:data:|blob:|#)/i.test(value)) return null;
-                try {
-                    const url = new URL(value, document.baseURI).href;
-                    if (assets.has(url)) return assets.get(url).localPath;
-                    const path = new URL(url).pathname;
-                    const originalExt = path.includes('.') ? path.split('.').pop().toLowerCase() : '';
-                    const ext = type === 'css' ? 'css' : type === 'font' ? (originalExt || 'woff2') : type === 'video' ? (originalExt || 'mp4') : type === 'image' ? (originalExt || 'png') : (originalExt || 'bin');
-                    const folder = type === 'css' ? 'css' : type === 'font' ? 'fonts' : type === 'video' ? 'videos' : type === 'image' ? 'images' : 'misc';
-                    const base = (path.split('/').pop() || 'asset').replace(/[^a-z0-9._-]/gi, '_').substring(0, 32);
-                    const filename = `${hash(url)}_${base}${base.toLowerCase().endsWith(`.${ext}`) ? '' : `.${ext}`}`;
-                    const data = { originalUrl: url, type, subfolder: folder, filename, localPath: `assets/${folder}/${filename}` };
-                    assets.set(url, data);
-                    return data.localPath;
-                } catch (_) { return null; }
-            };
-            const snapshot = CatClonerHtmlEngine.createSnapshot(document);
-            CatClonerHtmlEngine.sanitizeForms(snapshot);
-            CatClonerPrivacyEngine.redactRenderedText(snapshot);
-            CatClonerCssEngine.processLinks(snapshot, registerAsset);
-            CatClonerImgEngine.process(snapshot, registerAsset);
-            CatClonerCssEngine.processInlineStyles(snapshot, registerAsset);
-            CatClonerVideoEngine.process(snapshot, registerAsset);
-            CatClonerLinkEngine.discover(snapshot, location.href, 0);
-            CatClonerJsEngine.neutralize(snapshot);
-            snapshot.querySelectorAll('base').forEach(element => element.remove());
-            return { title: document.title, productTitle: document.querySelector('h1,[itemprop="name"]')?.textContent?.trim() || '', url: location.href, html: snapshot.documentElement.outerHTML, assets: Array.from(assets.values()), createdAt: new Date().toISOString() };
-        }});
+        await chrome.scripting.executeScript({ target: { tabId }, files: [...CatClonerCapture.FILES] });
+        const [result] = await chrome.scripting.executeScript({
+            target: { tabId },
+            args: [options],
+            func: captureOptions => CatClonerCapture.capturePage(captureOptions)
+        });
         if (!result?.result) throw new Error('Could not capture this step.');
         assertActive();
         const steps = await list();
@@ -157,66 +127,25 @@
         steps.flatMap(step => step.assets || []).forEach(asset => assets.set(asset.originalUrl, asset));
         const failures = [];
 
-        async function fetchWithRetry(url) {
-            let lastError;
-            for (let attempt = 0; attempt < 3; attempt++) {
-                const controller = new AbortController();
-                activeControllers.add(controller);
-                const timeout = setTimeout(() => controller.abort(), 15000 + attempt * 5000);
+        const register = (url, type) => {
+            if (!assets.has(url)) assets.set(url, CatClonerAssets.localPathFor(url, type));
+            return assets.get(url);
+        };
+        const controller = new AbortController();
+        activeControllers.add(controller);
+        try {
+            // The map grows while stylesheets are read; the iteration picks the new entries up.
+            for (const asset of assets.values()) {
+                assertActive();
                 try {
-                    const response = await fetch(url, { signal: controller.signal, credentials: attempt === 1 ? 'omit' : 'include', cache: attempt === 2 ? 'reload' : 'default', redirect: 'follow' });
-                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                    return response;
-                } catch (error) {
-                    lastError = error;
-                    if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
-                } finally { clearTimeout(timeout); activeControllers.delete(controller); }
+                    const { blob } = await CatClonerAssets.fetchAsset(asset, controller.signal);
+                    const file = asset.type === 'css'
+                        ? { data: CatClonerAssets.rewriteCss(await blob.text(), asset.originalUrl, register) }
+                        : { data: await CatClonerZipEngine.blobToBase64(blob), base64: true };
+                    await CatClonerZipEngine.send({ action: 'zipAddFile', path: asset.localPath, ...file });
+                } catch (error) { failures.push({ url: asset.originalUrl, error: error instanceof Error ? error.message : String(error) }); }
             }
-            throw lastError;
-        }
-
-        function nestedAsset(url, type) {
-            const parsed = new URL(url);
-            const original = parsed.pathname.split('/').pop() || 'asset';
-            const extension = type === 'font' ? 'woff2' : type === 'css' ? 'css' : 'png';
-            const safe = original.replace(/[^a-z0-9._-]/gi, '_').substring(0, 40);
-            const filename = `${CatClonerCore.stableHash(url)}_${safe}${safe.includes('.') ? '' : `.${extension}`}`;
-            const subfolder = type === 'font' ? 'fonts' : type === 'css' ? 'css' : 'images';
-            const asset = { originalUrl: url, type, filename, subfolder, localPath: `assets/${subfolder}/${filename}` };
-            if (!assets.has(url)) assets.set(url, asset);
-            return asset;
-        }
-
-        for (const asset of assets.values()) {
-            assertActive();
-            try {
-                const response = await fetchWithRetry(asset.originalUrl);
-                if (asset.type === 'css') {
-                    const contentType = response.headers.get('content-type') || '';
-                    if (/text\/html/i.test(contentType)) throw new Error('Server returned HTML instead of CSS');
-                    let css = await response.text();
-                    css = css.replace(/@import\s+(?:url\(\s*)?['"]?([^'"\)\s;]+)['"]?\s*\)?\s*;/g, (match, value) => {
-                        try {
-                            const nested = nestedAsset(new URL(value, asset.originalUrl).href, 'css');
-                            return `@import url("../css/${nested.filename}");`;
-                        } catch (_) { return match; }
-                    });
-                    css = css.replace(/url\(\s*['"]?([^'"\)]+)['"]?\s*\)/g, (match, value) => {
-                        if (/^(?:data:|blob:|#)/i.test(value)) return match;
-                        try {
-                            const absolute = new URL(value, asset.originalUrl).href;
-                            const type = /\.(?:woff2?|ttf|otf|eot)(?:\?|$)/i.test(value) ? 'font' : 'image';
-                            const nested = nestedAsset(absolute, type);
-                            return `url("../${nested.subfolder}/${nested.filename}")`;
-                        } catch (_) { return match; }
-                    });
-                    await CatClonerZipEngine.send({ action: 'zipAddFile', path: asset.localPath, data: css });
-                } else {
-                    const blob = await response.blob();
-                    await CatClonerZipEngine.send({ action: 'zipAddFile', path: asset.localPath, data: await CatClonerZipEngine.blobToBase64(blob), base64: true });
-                }
-            } catch (error) { failures.push({ url: asset.originalUrl, error: error instanceof Error ? error.message : String(error) }); }
-        }
+        } finally { activeControllers.delete(controller); }
         assertActive();
         await CatClonerZipEngine.send({ action: 'zipAddFile', path: 'flow-report.json', data: JSON.stringify({ engineVersion: CatClonerCore.version, steps: steps.map(({ title, url, order }) => ({ title, url: CatClonerPrivacyEngine.sanitizeUrl(url), order })), assets: assets.size, failures: failures.map(failure => ({ ...failure, url: CatClonerPrivacyEngine.sanitizeUrl(failure.url) })) }, null, 2) });
         const result = await CatClonerZipEngine.send({ action: 'zipFinalize', filename: 'duckCloner/visual-flow.zip' });

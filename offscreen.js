@@ -19,6 +19,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return;
     }
 
+    if (request.action === "zipBuild") {
+        archive = new JSZip();
+        CatClonerExporter.build(archive, { jobId: request.jobId })
+            .then(async result => ({ ...result, blobUrl: await finalizeArchive() }))
+            .then(result => sendResponse({ success: true, ...result }))
+            .catch(error => sendResponse({
+                success: false,
+                error: error instanceof Error ? error.message : String(error)
+            }));
+        return true;
+    }
+
     if (request.action === "zipFinalize") {
         finalizeArchive(request.filename)
             .then(blobUrl => sendResponse({ success: true, blobUrl }))

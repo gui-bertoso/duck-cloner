@@ -33,8 +33,12 @@
         const candidates = [];
         snapshot.querySelectorAll('a[href], area[href]').forEach(anchor => {
             candidates.push({ value: anchor.getAttribute('href'), text: anchor.textContent?.trim() || '' });
-            const absolute = normalize(anchor.getAttribute('href'), pageUrl);
-            if (absolute && new URL(absolute).origin === current.origin) anchor.setAttribute('href', absolute);
+            const raw = anchor.getAttribute('href');
+            if (raw.startsWith('#')) return;
+            const absolute = normalize(raw, pageUrl);
+            if (absolute && new URL(absolute).origin === current.origin) {
+                anchor.setAttribute('href', absolute + new URL(raw, pageUrl).hash);
+            }
         });
         snapshot.querySelectorAll('[data-href], [data-url], [data-link], [data-route], [routerlink]').forEach(element => {
             ['data-href', 'data-url', 'data-link', 'data-route', 'routerlink'].forEach(attribute => {
