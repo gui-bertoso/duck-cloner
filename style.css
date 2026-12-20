@@ -81,3 +81,9 @@ footer { margin-top: 18px; color: var(--muted); font-size: 11px; }
 .hidden { display: none !important; }
 @media (max-width: 340px) { .app-shell { padding: 16px; } .button-copy small { display: none; } }
 @media (forced-colors: active) { .mode-button.selected { border-bottom: 2px solid ButtonText; } .progress-bar { background: Highlight; } }
+
+.redact-option { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; cursor: pointer; }
+.redact-option input { margin-top: 2px; }
+.redact-option small { display: block; opacity: .7; }
+.resume-box { margin: 10px 0; }
+.resume-box p { margin: 0 0 6px; }

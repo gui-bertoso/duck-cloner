@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.0.0 — 2026-12-19
+
+- One capture engine for Snapshot and Visual flow.
+- Snapshot progress is saved in the browser: pause, resume or discard a capture.
+- "Hide personal data" is now an option, on by default, for both modes. Snapshot did not redact before.
+- Links between saved pages are rewritten in the HTML; no script is injected into snapshots.
+- Fixed phone redaction leaving an opening parenthesis behind.
+- Added `npm test` and a local sample site.
+
 ## 4.4.0 — 2026-10-30
 
 - Renamed the application to duckCloner and the repository to duck-cloner.

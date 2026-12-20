@@ -32,7 +32,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     let flowReady = false;
     let flowCount = 0;
 
+    const redactToggle = $('redactToggle');
+    const resumeBox = $('resumeBox');
     $('version').textContent = chrome.runtime.getManifest().version;
+    chrome.storage.local.get('duckClonerRedact')
+        .then(stored => { redactToggle.checked = stored.duckClonerRedact !== false; })
+        .catch(() => {});
+    redactToggle.addEventListener('change', () => {
+        chrome.storage.local.set({ duckClonerRedact: redactToggle.checked }).catch(() => {});
+    });
     try {
         [currentTab] = await chrome.tabs.query({ active: true, currentWindow: true });
         hasWebPage = /^https?:\/\//i.test(currentTab?.url || '');
@@ -49,6 +57,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     cloneBtn.disabled = !hasWebPage;
     updateFlowControls();
+    await refreshJob();
+    $('resumeBtn').addEventListener('click', async () => {
+        if (!hasWebPage) return;
+        setFeedback('');
+        resumeBox.classList.add('hidden');
+        setRunning(true);
+        try { await send({ action: 'resumeClone', tabId: currentTab.id }); }
+        catch (error) { resetUI(); setFeedback(error.message, true); await refreshJob(); }
+    });
+    $('discardBtn').addEventListener('click', async () => {
+        if (!confirm('Discard the paused capture?')) return;
+        try { await send({ action: 'discardClone' }); }
+        catch (error) { setFeedback(error.message, true); }
+        await refreshJob();
+    });
 
     let initialMode = 'snapshot';
     try {
@@ -85,18 +108,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     cancelCloneBtn.addEventListener('click', async () => {
         if (!currentTab) return;
         cancelCloneBtn.disabled = true;
-        cancelCloneBtn.textContent = 'Canceling…';
-        statusText.textContent = 'Canceling capture…';
+        cancelCloneBtn.textContent = 'Pausing…';
+        statusText.textContent = 'Pausing capture…';
         try { await send({ action: 'cancelClone', tabId: currentTab.id }); }
-        catch (error) { resetUI(); setFeedback(`Could not cancel: ${error.message}`, true); }
+        catch (error) { resetUI(); setFeedback(`Could not pause: ${error.message}`, true); }
     });
     cloneBtn.addEventListener('click', () => {
         if (!hasWebPage) return;
         setFeedback('');
+        resumeBox.classList.add('hidden');
         setRunning(true);
         const options = {
             pageLimit: clampNumber(pageLimitInput.value, 1, 100, 6),
-            maxDepth: clampNumber(maxDepthInput.value, 0, 5, 1)
+            maxDepth: clampNumber(maxDepthInput.value, 0, 5, 1),
+            redact: redactToggle.checked
         };
         pageLimitInput.value = options.pageLimit;
         maxDepthInput.value = options.maxDepth;
@@ -122,15 +147,28 @@ document.addEventListener('DOMContentLoaded', async () => {
         } else if (request.action === 'cloneFailed') {
             resetUI();
             setFeedback(request.error || 'Capture failed. Try again.', true);
+            refreshJob();
         } else if (request.action === 'cloneCancelled') {
             resetUI();
-            setFeedback('Capture canceled.');
+            setFeedback('Capture paused.');
+            // The job is marked as paused right after this message.
+            setTimeout(refreshJob, 500);
         } else if (request.action === 'flowStepCaptured') {
             refreshFlow().catch(() => {});
         }
     });
 
+    async function refreshJob() {
+        try {
+            const status = await send({ action: 'jobStatus' });
+            if (status.running) setRunning(true);
+            resumeBox.classList.toggle('hidden', !status.job || status.running);
+            if (status.job) $('resumeText').textContent = `${status.done} pages saved from ${status.job.startUrl}`;
+            $('resumeText').style.overflowWrap = 'anywhere';
+        } catch (_) { resumeBox.classList.add('hidden'); }
+    }
     function setRunning(running) {
+        redactToggle.disabled = running;
         cloneBtn.disabled = running || !hasWebPage;
         snapshotModeBtn.disabled = running;
         flowModeBtn.disabled = running;
@@ -218,7 +256,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         progressPercent.textContent = '0%';
         progressTrack.setAttribute('aria-valuenow', '0');
         cancelCloneBtn.disabled = false;
-        cancelCloneBtn.textContent = 'Cancel';
+        cancelCloneBtn.textContent = 'Pause';
     }
     function clampNumber(value, min, max, fallback) {
         const parsed = Number.parseInt(value, 10);

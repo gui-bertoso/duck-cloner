@@ -282,7 +282,7 @@ async function showCloneOverlay(tabId) {
             @media (forced-colors: active) { .bar { background: Highlight; } }
         </style>
         <section class="capture" role="status" aria-live="polite">
-            <div class="head"><span class="brand">duckCloner</span><button class="cancel" type="button">Cancel</button></div>
+            <div class="head"><span class="brand">duckCloner</span><button class="cancel" type="button">Pause</button></div>
             <div class="stage"><strong>Preparing capture…</strong><span class="percent">0%</span></div>
             <div class="track" role="progressbar" aria-label="Capture progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="bar"></div></div>
             <p class="hint">Keep this page open until the download starts.</p>
@@ -291,10 +291,10 @@ async function showCloneOverlay(tabId) {
         shadow.querySelector('.cancel').addEventListener('click', () => {
             const button = shadow.querySelector('.cancel');
             button.disabled = true;
-            button.textContent = 'Canceling…';
+            button.textContent = 'Pausing…';
             chrome.runtime.sendMessage({ action: 'cancelClone' }).catch(() => {
                 button.disabled = false;
-                button.textContent = 'Retry cancel';
+                button.textContent = 'Retry pause';
             });
         });
     }});

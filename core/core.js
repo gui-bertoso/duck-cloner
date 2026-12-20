@@ -33,6 +33,6 @@
         stableHash,
         safeFilename,
         normalizeUrl,
-        version: '4.4.0'
+        version: '5.0.0'
     });
 })(globalThis);

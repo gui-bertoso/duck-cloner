@@ -25,10 +25,10 @@ To update an unpacked installation, replace the files in its existing folder and
 
 The extension downloads page assets, rewrites local paths and neutralizes scripts for offline browsing. An offline copy will not reproduce every feature of a live website. Browser settings pages cannot be captured.
 
-Form values and known personal-information patterns are redacted heuristically. This is not a guarantee that every sensitive detail is removed: use sample data for recordings and review the archive before sharing it. CAPTCHA and login checks must be completed normally in the source page.
+Form values are always removed. With **Hide personal data** on (the default), known personal-information patterns are also redacted heuristically. This is not a guarantee that every sensitive detail is removed: use sample data for recordings and review the archive before sharing it. CAPTCHA and login checks must be completed normally in the source page.
 
 ## Development
 
-No build step is required. Load this directory as an unpacked extension and reload it after editing. The popup is in `popup.html`, `style.css` and `popup.js`; capture engines are under `engines/` and `core/`.
+No build step is required. `npm test` runs the unit tests and `node tests/fixtures/serve.js` serves a sample site at http://127.0.0.1:8123. Load this directory as an unpacked extension and reload it after editing. The popup is in `popup.html`, `style.css` and `popup.js`; capture engines are under `engines/` and `core/`.
 
 MIT licensed. See [LICENSE](LICENSE). JSZip and other third-party code retain their original notices.
