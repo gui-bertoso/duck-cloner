@@ -10,15 +10,17 @@
         { regex: /\b(?:\d[ -]*?){13,19}\b/g, replacement: '•••• •••• •••• 0000' }
     ];
 
+    function redactText(value) {
+        return patterns.reduce((text, pattern) => text.replace(pattern.regex, pattern.replacement), String(value ?? ''));
+    }
+
     function redactRenderedText(snapshot) {
         const walker = snapshot.createTreeWalker(snapshot.body || snapshot.documentElement, NodeFilter.SHOW_TEXT);
         const nodes = [];
         while (walker.nextNode()) nodes.push(walker.currentNode);
         nodes.forEach(node => {
             if (node.parentElement?.closest('script,style,code,pre')) return;
-            let value = node.nodeValue || '';
-            patterns.forEach(pattern => { value = value.replace(pattern.regex, pattern.replacement); });
-            node.nodeValue = value;
+            node.nodeValue = redactText(node.nodeValue || '');
         });
 
         snapshot.querySelectorAll('[class*="address" i], [data-testid*="address" i], [aria-label*="endereço" i], [aria-label*="address" i]').forEach(element => {
@@ -42,5 +44,5 @@
         } catch (_) { return '[URL removed]'; }
     }
 
-    global.CatClonerPrivacyEngine = Object.freeze({ redactRenderedText, sanitizeUrl });
+    global.CatClonerPrivacyEngine = Object.freeze({ redactText, redactRenderedText, sanitizeUrl });
 })(globalThis);
