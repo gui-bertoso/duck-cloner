@@ -28,7 +28,6 @@
       <button id="flowModeBtn" type="button" class="mode-button" aria-pressed="false" aria-controls="flowPanel">Visual flow</button>
     </div>
     <section id="snapshotPanel" class="capture-panel" aria-label="Snapshot settings">
-      <p class="help">Save this page and its linked pages for offline browsing.</p>
       <div class="settings">
         <label for="wholeSite"><span>Whole site<small>No page or depth limit</small></span><input id="wholeSite" type="checkbox" role="switch"></label>
         <label for="pageLimit"><span>Page limit<small id="pageLimitHelp">Including this page</small></span><input id="pageLimit" type="number" min="1" max="100" value="6" aria-describedby="pageLimitHelp"></label>
@@ -53,7 +52,6 @@
       <div id="progressTrack" class="progress-track" role="progressbar" aria-label="Capture progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progressBar" class="progress-bar"></div></div>
       <div class="status-footer"><p id="statusHint">Keep the page open until the download starts.</p><button id="finishCloneBtn" type="button" class="secondary-button compact">Save ZIP now</button><button id="cancelCloneBtn" type="button" class="secondary-button compact">Pause</button></div>
     </section>
-    <footer>Offline copies. On your device.</footer>
   </main>
   <script src="popup.js"></script>
 </body>
