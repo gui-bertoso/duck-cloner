@@ -5,7 +5,8 @@
 - **Whole site** mode: no page or depth limit, also fed by the sitemap.
 - PDF, document, archive, image and media links are downloaded and open offline.
 - **Save ZIP now** ends a capture with what is already saved.
-- Sign-out, delete, buy and similar links are never visited.
+- Sign-out, delete, admin, buy and similar links are never visited, not even through a redirect.
+- Files above 500 MB are skipped and listed in the report. A site that stops answering pauses the capture.
 - Waits when a site asks to slow down; identical pages are saved once.
 - Archives above 1 GB are split into parts.
 

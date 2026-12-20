@@ -23,7 +23,7 @@
         const clean = global.CatClonerPrivacyEngine.sanitizeUrl;
         const job = await store.currentJob();
         if (!job || job.id !== jobId) throw new Error('This capture no longer exists.');
-        const [pages, assets, items] = await Promise.all([store.listPages(jobId), store.listAssets(jobId), store.listItems(jobId)]);
+        const [pages, assets, items] = await Promise.all([store.pageIndex(jobId), store.listAssets(jobId), store.listItems(jobId)]);
         if (!pages.some(page => page.filename === 'index.html')) throw new Error('The first page was not captured.');
 
         const failures = assets.filter(asset => !asset.blob)
@@ -42,18 +42,25 @@
 
         const html = pages
             .sort((a, b) => (b.filename === 'index.html') - (a.filename === 'index.html'))
-            .map(page => ({ path: page.filename, data: global.CatClonerRewrite.rewriteLinks(page.html, job.pageMap) }));
+            .map(page => ({
+                path: page.filename,
+                size: page.size,
+                load: async () => global.CatClonerRewrite.rewriteLinks((await store.getPage(jobId, page.url)).html, job.pageMap)
+            }));
+        const ready = (path, data) => ({ path, size: data.size ?? data.length, load: async () => data });
         const entries = [
             ...html.slice(0, 1),
-            { path: 'clone-report.json', data: report },
+            ready('clone-report.json', report),
             ...html.slice(1),
-            ...assets.filter(asset => asset.blob).map(asset => ({ path: asset.localPath, data: asset.blob }))
-        ].map(entry => ({ ...entry, size: entry.data.size ?? entry.data.length }));
+            ...assets.filter(asset => asset.blob).map(asset => ready(asset.localPath, asset.blob))
+        ];
         const byPath = new Map(entries.map(entry => [entry.path, entry]));
         const blobUrls = [];
-        // One archive at a time, so their memory does not add up.
+        // Pages are read only for the part being written.
         for (const volume of planVolumes(entries, VOLUME_BYTES)) {
-            blobUrls.push(await writeVolume(volume.map(path => byPath.get(path))));
+            const files = [];
+            for (const path of volume) files.push({ path, data: await byPath.get(path).load() });
+            blobUrls.push(await writeVolume(files));
         }
 
         const folder = String(job.title || '').replace(/[^a-z0-9à-úãõç_\s-]/gi, '').trim().replace(/\s+/g, '_').toLowerCase().substring(0, 50) || 'site_cloned';

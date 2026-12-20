@@ -19,6 +19,12 @@ http.createServer((request, response) => {
     if (url.pathname === '/_requests') return send(200, 'application/json', JSON.stringify(requests));
     requests.push(`${request.method} ${url.pathname}`);
 
+    const redirects = { '/atalho': '/logout', '/fora': 'http://localhost:8123/outro.html' };
+    if (redirects[url.pathname]) return send(302, 'text/plain', '', { location: redirects[url.pathname] });
+    if (url.pathname === '/outro.html') return send(200, types['.html'], html('Outro site', '<a href="/outro-filho.html">filho</a>'));
+    if (url.pathname === '/saidas.html') {
+        return send(200, types['.html'], html('Saidas', '<a href="/atalho">Atalho</a> <a href="/fora">Fora</a>'));
+    }
     if (url.pathname === '/extras.html') {
         return send(200, types['.html'], html('Extras', '<a href="bolo.pdf">PDF</a> <a href="/baixar?id=7">Baixar</a> <a href="lento.html">Lento</a> <a href="logout">Sair</a> <a href="/receita/excluir/3">Excluir</a>'));
     }

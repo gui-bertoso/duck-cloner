@@ -6,8 +6,13 @@
     const PAGE_RESOURCE = /\.(?:css|js|mjs|json|xml|woff2?|ttf|otf)$/i;
     // Visiting these could change something in the user's account. Whole words only.
     const BLOCKED = new Set(('login logout signin signout signup account checkout payment oauth auth delete remove unsubscribe subscribe '
-        + 'buy cart cancel submit send pay logoff excluir remover apagar sair comprar carrinho pagar assinar cancelar enviar').split(' '));
-    const ACTION_PARAMS = /^(?:action|do|acao)$/i;
+        + 'buy cart cancel submit send pay logoff excluir remover apagar sair comprar carrinho pagar assinar cancelar enviar '
+        + 'userlogout trash spam spamcomment deactivate activate destroy revoke unfollow admin administrator wpadmin wplogin').split(' '));
+    // A segment that starts with one of these is an action even when more words follow (delete-post).
+    const BLOCKED_PREFIX = /^(?:delete|destroy|logout|unsubscribe|deactivate)[-_.]/i;
+    const ACTION_PARAMS = /^(?:action|do|acao|mode|task|op|cmd|method)$/i;
+    // One-time tokens mark links that change something.
+    const TOKEN_PARAMS = /^(?:_?wpnonce|nonce|csrf|csrf_?token|sesskey|authenticity_token)$/i;
 
     function normalize(value, baseUrl) {
         try {
@@ -23,9 +28,11 @@
     }
 
     function isBlocked(url) {
-        const word = value => BLOCKED.has(String(value).toLowerCase());
-        if (url.pathname.split('/').some(segment => word(segment.replace(/\.(?:html?|php|aspx?|jsp)$/i, '')))) return true;
-        return Array.from(url.searchParams).some(([key, value]) => word(key) || (ACTION_PARAMS.test(key) && word(value)));
+        const word = value => BLOCKED.has(String(value).toLowerCase().replace(/[-_]/g, ''));
+        const segments = url.pathname.split(/[\/:]/).map(segment => segment.replace(/\.(?:html?|php|aspx?|jsp)$/i, ''));
+        if (segments.some(segment => word(segment) || BLOCKED_PREFIX.test(segment))) return true;
+        return Array.from(url.searchParams).some(([key, value]) => word(key) || TOKEN_PARAMS.test(key)
+            || (ACTION_PARAMS.test(key) && value.split(/[^a-z0-9_-]+/i).some(word)));
     }
 
     function classify(value, pageUrl) {

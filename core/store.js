@@ -48,7 +48,21 @@
         saveItems: (jobId, items) => put('queue', jobId, items),
         listItems: async jobId => (await list('queue', jobId)).sort((a, b) => a.order - b.order),
         savePage: (jobId, page) => put('pages', jobId, [page]),
-        listPages: jobId => list('pages', jobId),
+        // Everything about the pages except their HTML, read one at a time.
+        pageIndex: async jobId => {
+            const index = [];
+            await transaction('pages', 'readonly', tx => {
+                tx.objectStore('pages').openCursor(ofJob(jobId)).onsuccess = event => {
+                    const cursor = event.target.result;
+                    if (!cursor) return;
+                    const { html, ...meta } = cursor.value;
+                    index.push({ ...meta, size: html.length });
+                    cursor.continue();
+                };
+            });
+            return index;
+        },
+        getPage: (jobId, url) => transaction('pages', 'readonly', tx => tx.objectStore('pages').get([jobId, url])),
         countPages: jobId => transaction('pages', 'readonly', tx => tx.objectStore('pages').count(ofJob(jobId))),
         saveAsset: (jobId, record) => put('assets', jobId, [record]),
         listAssets: jobId => list('assets', jobId)

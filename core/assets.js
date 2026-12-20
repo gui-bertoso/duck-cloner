@@ -50,6 +50,9 @@
         });
     }
 
+    // Larger files cannot be packed into a ZIP in memory.
+    const MAX_BYTES = 500 * 1024 ** 2;
+
     async function fetchAsset(asset, signal) {
         let lastError;
         for (let attempt = 0; attempt < 3; attempt++) {
@@ -68,12 +71,17 @@
                     redirect: 'follow'
                 });
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const length = Number(response.headers.get('content-length'));
+                if (length > MAX_BYTES) {
+                    controller.abort();
+                    throw Object.assign(new Error(`File too large to save (${Math.round(length / 1024 ** 2)} MB)`), { permanent: true });
+                }
                 const contentType = response.headers.get('content-type') || '';
                 if (asset.type === 'css' && /text\/html/i.test(contentType)) throw new Error('Server returned HTML instead of CSS');
                 return { blob: await response.blob(), contentType, finalUrl: response.url };
             } catch (error) {
                 lastError = error;
-                if (signal?.aborted) break;
+                if (signal?.aborted || error.permanent) break;
                 if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 350 * (attempt + 1)));
             } finally {
                 clearTimeout(timeout);

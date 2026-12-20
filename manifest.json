@@ -10,7 +10,8 @@
     "downloads",
     "offscreen",
     "storage",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "declarativeNetRequestWithHostAccess"
   ],
   "action": {
     "default_popup": "popup.html",

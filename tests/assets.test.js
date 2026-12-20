@@ -33,3 +33,13 @@ test('html answered for css is a failure', async () => {
         await assert.rejects(fetchAsset(localPathFor('https://a.com/a.css', 'css')), /HTML/);
     } finally { globalThis.fetch = original; }
 });
+
+test('a file above the size limit is refused', async () => {
+    const original = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = async () => { calls++; return new Response('x', { headers: { 'content-length': String(2 * 1024 ** 3) } }); };
+    try {
+        await assert.rejects(fetchAsset(localPathFor('https://a.com/v.mp4', 'file')), /too large/);
+        assert.equal(calls, 1);
+    } finally { globalThis.fetch = original; }
+});

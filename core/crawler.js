@@ -4,6 +4,7 @@
     const CONCURRENCY = 10;
     const PACE = 500;
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const stopRun = message => Object.assign(new Error(message), { stopRun: true });
     const isCaptchaUrl = value => /\/verify\/(?:captcha|traffic)(?:\/|\?|$)/i.test(value || '');
 
     // Runs in the captured tab until the content stops changing.
@@ -66,7 +67,7 @@
         const saved = new Map((await store.listAssets(jobId)).filter(record => record.blob).map(record => [record.url, record.localPath]));
         const inFlight = new Set();
         // Counted by file, so a page captured again after a crash is not counted twice.
-        const pageFiles = new Set((await store.listPages(jobId)).map(page => page.filename));
+        const pageFiles = new Set((await store.pageIndex(jobId)).map(page => page.filename));
 
         async function solveCaptcha(tabId) {
             if (!isCaptchaUrl((await chrome.tabs.get(tabId)).url)) return;
@@ -102,8 +103,11 @@
                 return captureTab(mainTabId);
             }
             const isShopeeProduct = /shopee\./i.test(item.url) && /-i\.\d+\.\d+/i.test(item.url);
-            const tab = await chrome.tabs.create({ url: item.url, active: isShopeeProduct });
+            // The guard must cover the tab before it asks for anything.
+            const tab = await chrome.tabs.create({ url: 'about:blank', active: isShopeeProduct });
             try {
+                await global.CatClonerGuard.watch(tab.id);
+                await chrome.tabs.update(tab.id, { url: item.url });
                 await waitForTabLoad(tab.id);
                 await solveCaptcha(tab.id);
                 await hooks.showOverlay(tab.id);
@@ -120,6 +124,7 @@
                 return await captureTab(tab.id);
             } finally {
                 await chrome.tabs.remove(tab.id).catch(() => {});
+                await global.CatClonerGuard.release(tab.id);
                 // Only return to the main tab if it still shows the site being captured.
                 const main = await chrome.tabs.get(mainTabId).catch(() => null);
                 if (main?.url && new URL(main.url).origin === new URL(job.startUrl).origin) {
@@ -181,14 +186,24 @@
                     response = await fetch(url, { method: 'HEAD', credentials: 'include', signal: hooks.signal });
                 } catch (_) {
                     assertActive();
-                    return { action: 'page' };
+                    // A blocked redirect fails this address only; a site that is down stops the run.
+                    const alive = await fetch(new URL(job.startUrl).origin, { method: 'HEAD', signal: hooks.signal }).then(() => true, () => false);
+                    if (alive) return { action: 'fail', reason: 'Unreachable, or it redirects to a blocked address.' };
+                    throw stopRun('The site cannot be reached. Resume when the connection is back.');
                 }
                 const decision = global.CatClonerProbe.decide(response.status, response.headers, attempt);
+                if (decision.action === 'fail' && (response.status === 429 || response.status === 503)) {
+                    throw stopRun('The site keeps asking to slow down. Resume later.');
+                }
+                if (decision.action === 'page' && !sameSite(response.url)) return { action: 'fail', reason: 'Redirects to another site.' };
                 if (decision.action !== 'wait') return { ...decision, status: response.status };
                 hooks.onProgress(`The site asked to slow down. Waiting ${Math.round(decision.waitMs / 1000)}s...`, 5);
                 await pause(decision.waitMs);
             }
         }
+
+        const sameSite = url => new URL(url).origin === new URL(job.startUrl).origin;
+        const isPage = url => global.CatClonerLinkEngine.classify(url, job.startUrl) === 'page';
 
         async function addAttachment(url, pageMap, filename) {
             await download(global.CatClonerAssets.localPathFor(url, 'file', filename));
@@ -198,7 +213,7 @@
 
         const queuePages = async (links, depth, pageMap) => {
             const known = new Set([...items.map(entry => entry.url), ...Object.keys(pageMap)]);
-            const found = queue.planEnqueue(known, links, depth, job.maxDepth)
+            const found = queue.planEnqueue(known, links.filter(isPage), depth, job.maxDepth)
                 .map((entry, index) => ({ ...entry, order: items.length + index }));
             items.push(...found);
             await store.saveItems(jobId, found);
@@ -231,12 +246,15 @@
             try {
                 const pageMap = { ...job.pageMap };
                 const kind = item.order === 0 ? { action: 'page' } : await probe(item.url);
-                if (kind.action === 'fail') throw new Error(`HTTP ${kind.status}`);
+                if (kind.action === 'fail') throw new Error(kind.reason || `HTTP ${kind.status}`);
                 if (kind.action === 'file') {
                     if (!await addAttachment(item.url, pageMap, kind.filename)) throw new Error('The file could not be downloaded.');
                 } else {
                     const data = await capture(item);
                     assertActive();
+                    if (item.order > 0 && (!sameSite(data.url) || global.CatClonerLinkEngine.classify(data.url, job.startUrl) === 'blocked')) {
+                        throw new Error('Redirects to another site or to a blocked address.');
+                    }
                     const contentMap = { ...job.contentMap };
                     const contentKey = global.CatClonerCore.stableHash(data.html);
                     const page = queue.resolvePage(pageMap, item.url, data.url, item.order === 0, contentKey, contentMap);
@@ -258,13 +276,13 @@
             } catch (error) {
                 // The start page stays pending: without it there is nothing to export.
                 const finishing = error.message === 'CLONE_FINISH';
-                const keepPending = finishing || hooks.isCancelled() || item.order === 0;
+                const keepPending = finishing || error.stopRun || hooks.isCancelled() || item.order === 0;
                 item.state = keepPending ? 'pending' : 'failed';
                 item.error = error instanceof Error ? error.message : String(error);
                 await store.saveItems(jobId, [item]);
                 if (hooks.isCancelled()) throw new Error('CLONE_CANCELLED');
                 if (finishing) break;
-                if (item.order === 0) throw error;
+                if (item.order === 0 || error.stopRun) throw error;
                 console.warn('Error cloning link:', item.url, error);
             }
         }

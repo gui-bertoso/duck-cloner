@@ -1,6 +1,6 @@
 importScripts(
     'core/core.js', 'core/assets.js', 'core/capture.js', 'core/queue.js', 'core/store.js',
-    'core/probe.js', 'core/sitemap.js', 'engines/linkEngine.js', 'core/crawler.js', 'core/zipEngine.js', 'engines/privacyEngine.js', 'core/flowEngine.js'
+    'core/guard.js', 'core/probe.js', 'core/sitemap.js', 'engines/linkEngine.js', 'core/crawler.js', 'core/zipEngine.js', 'engines/privacyEngine.js', 'core/flowEngine.js'
 );
 
 console.log(`duckCloner ${CatClonerCore.version} initialized.`);
@@ -83,6 +83,7 @@ async function runJob(job, tabId) {
         await showCloneOverlay(tabId).catch(() => {});
         job.state = 'running';
         await CatClonerStore.saveJob(job);
+        await CatClonerGuard.apply();
         await staysAwake(CatClonerCrawler.run(job.id, tabId, {
             onProgress,
             signal,
@@ -112,6 +113,7 @@ async function runJob(job, tabId) {
             notify({ action: 'cloneFailed', error: error instanceof Error ? error.message : String(error) });
         }
     } finally {
+        await CatClonerGuard.clear().catch(() => {});
         await hideCloneOverlay(tabId);
         running = null;
     }

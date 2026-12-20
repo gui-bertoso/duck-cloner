@@ -19,3 +19,12 @@ test('two urls landing on one page give one file', () => {
     assert.equal(second.duplicate, true);
     assert.equal(map['https://a.com/y'], first.filename);
 });
+
+test('failed items are tried again on resume', () => {
+    assert.equal(recover([{ url: 'u', state: 'failed' }])[0].state, 'pending');
+});
+test('endless query variants of one path are capped', () => {
+    const links = Array.from({ length: 500 }, (_, day) => `https://a.com/cal?d=${day}`);
+    assert.equal(planEnqueue(new Set(), links, 1, null).length, 200);
+    assert.equal(planEnqueue(new Set(links.slice(0, 200)), links.slice(200), 1, null).length, 0);
+});

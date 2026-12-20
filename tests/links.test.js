@@ -27,3 +27,10 @@ test('same name, different folder', () => {
     assert.notEqual(localPathFor('https://a.com/1/receita.pdf', 'file').localPath, localPathFor('https://a.com/2/receita.pdf', 'file').localPath);
     assert.match(localPathFor('https://a.com/baixar?id=7', 'file', 'extra.pdf').localPath, /^assets\/files\/\w+_extra\.pdf$/);
 });
+
+test('action links of logged-in sites are blocked', () => {
+    ['wp-admin/post.php?post=1&action=trash', 'plugins.php?action=deactivate', 'x?_wpnonce=abc', 'ucp.php?mode=logout', 'index.php?task=user.logout',
+        'wiki/Special:UserLogout', 'sign-out', 'log-out', 'users/sign_out', 'delete-post/3', 'admin/posts']
+        .forEach(path => assert.equal(at(`https://a.com/${path}`), 'blocked', path));
+    assert.equal(at('https://a.com/remover-gordura-do-caldo'), 'page');
+});

@@ -153,6 +153,13 @@ async function popupChecks(run) {
 
 // Cases that arrive with whole-site capture.
 async function siteChecks(run, { openTab, start, settle, lastZip, pages, status }) {
+    // Redirects must not reach blocked addresses or wander into another site.
+    const exits = await openTab(`${SITE}/saidas.html`);
+    const outside = await start(exits, { wholeSite: false, pageLimit: 10, maxDepth: 3 });
+    const log = await fetch(`${SITE}/_requests`).then(r => r.json());
+    check('redirect to logout is never followed', !log.some(line => / \/logout$/.test(line)));
+    check('other site is not crawled', !log.some(line => line.includes('outro-filho')) && !pages(outside).some(n => outside[n].includes('<h1>Outro site</h1>')));
+
     // An endless calendar: only "Save ZIP now" ends it.
     const calendar = await openTab(`${SITE}/calendario`);
     await run(`startJob(${calendar}, { wholeSite: true })`);
