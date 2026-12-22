@@ -28,5 +28,16 @@
         return { action: 'page' };
     }
 
-    global.CatClonerProbe = Object.freeze({ decide });
+    async function head(url, signal, timeoutMs = 15000) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(new DOMException('HEAD request timed out', 'TimeoutError')), timeoutMs);
+        const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+        try {
+            return await fetch(url, { method: 'HEAD', credentials: 'include', signal: requestSignal });
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    global.CatClonerProbe = Object.freeze({ decide, head });
 })(globalThis);

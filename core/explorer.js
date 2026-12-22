@@ -144,8 +144,18 @@
                 const position = rules.matchButton(list, button.stampId, current);
                 if (position < 0) { skip(button, 'changed'); continue; }
                 const { result, download, opened } = await watchSideEffects(tabId, url, async () => {
-                    const clicked = await unlessLeft(tabId, inPage(tabId, (id, hide, expected) => CatClonerInteract.click(id, hide, expected),
-                        [position, redact, rules.signature(button)]));
+                    const clicked = await unlessLeft(tabId, (async () => {
+                        const result = await inPage(tabId, (id, expected) => CatClonerInteract.beginClick(id, expected),
+                            [position, rules.signature(button)]);
+                        if (result?.kind !== 'started') return result;
+                        const deadline = Date.now() + 3000;
+                        while (Date.now() < deadline) {
+                            assertWanted();
+                            await wait(100);
+                            if (await inPage(tabId, () => CatClonerInteract.settled())) break;
+                        }
+                        return inPage(tabId, hide => CatClonerInteract.finishClick(hide), [redact]);
+                    })());
                     await wait(200);
                     await loaded(tabId);
                     return clicked;

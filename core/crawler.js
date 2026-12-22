@@ -7,44 +7,92 @@
     const stopRun = message => Object.assign(new Error(message), { stopRun: true });
     const isCaptchaUrl = value => /\/verify\/(?:captcha|traffic)(?:\/|\?|$)/i.test(value || '');
 
-    // Runs in the captured tab until the content stops changing.
-    async function waitUntilRendered(url) {
+    // Only sample the DOM in the tab. The service worker owns the pacing so hidden-tab
+    // timer throttling cannot turn a short delay into a minute-long delay.
+    function samplePage(url) {
         const isShopeeProduct = /shopee\./i.test(url) && /-i\.\d+\.\d+/i.test(url);
+        const textLength = document.body?.innerText?.trim().length || 0;
+        const imageCount = document.images?.length || 0;
+        const elementCount = document.body?.getElementsByTagName('*').length || 0;
+        const captcha = /\/verify\/(?:captcha|traffic)(?:\/|\?|$)/i.test(location.href);
+        const hasProductRoot = !isShopeeProduct || Boolean(
+            document.getElementById('sll2-normal-pdp-main')?.childElementCount > 0 ||
+            document.querySelector('[data-testid*="product"], [class*="product-briefing"]')
+        );
+        const siteReady = isShopeeProduct
+            ? hasProductRoot && textLength > 600 && imageCount > 5
+            : textLength > 120 || elementCount > 25;
+        return { textLength, captcha, siteReady, isShopeeProduct, fingerprint: `${textLength}:${imageCount}:${elementCount}` };
+    }
+
+    async function inTab(tabId, func, args = []) {
+        let timer;
+        try {
+            const [result] = await Promise.race([
+                chrome.scripting.executeScript({ target: { tabId }, func, args }),
+                new Promise((_, reject) => { timer = setTimeout(reject, 15000, new Error('The page stopped answering.')); })
+            ]);
+            return result?.result;
+        } finally { clearTimeout(timer); }
+    }
+
+    async function waitUntilRendered(tabId, url, pause, assertWanted) {
         const deadline = Date.now() + 30000;
         let previous = '';
         let stableSamples = 0;
-        let textLength = 0;
+        let sample;
         while (Date.now() < deadline) {
-            textLength = document.body?.innerText?.trim().length || 0;
-            const imageCount = document.images?.length || 0;
-            const elementCount = document.body?.getElementsByTagName('*').length || 0;
-            if (/\/verify\/(?:captcha|traffic)(?:\/|\?|$)/i.test(location.href)) return { ready: false, captcha: true };
-            const hasProductRoot = !isShopeeProduct || Boolean(
-                document.getElementById('sll2-normal-pdp-main')?.childElementCount > 0 ||
-                document.querySelector('[data-testid*="product"], [class*="product-briefing"]')
-            );
-            const fingerprint = `${textLength}:${imageCount}:${elementCount}`;
-            stableSamples = fingerprint === previous ? stableSamples + 1 : 0;
-            previous = fingerprint;
-            const siteReady = isShopeeProduct
-                ? hasProductRoot && textLength > 600 && imageCount > 5
-                : textLength > 120 || elementCount > 25;
-            // A short but settled page is still a page: accept it after a longer pause.
-            if ((siteReady && stableSamples >= 2) || (!isShopeeProduct && textLength > 0 && stableSamples >= 6)) return { ready: true };
-            await new Promise(resolve => setTimeout(resolve, 650));
+            assertWanted();
+            sample = await inTab(tabId, samplePage, [url]);
+            if (!sample || sample.captcha) return { ready: false, captcha: sample?.captcha };
+            stableSamples = sample.fingerprint === previous ? stableSamples + 1 : 0;
+            previous = sample.fingerprint;
+            if ((sample.siteReady && stableSamples >= 2) || (!sample.isShopeeProduct && sample.textLength > 0 && stableSamples >= 6)) return { ready: true };
+            await pause(650);
         }
-        return { ready: false, textLength };
+        return { ready: false, textLength: sample?.textLength };
+    }
+
+    // Keep scroll delays in the worker; each injected operation is synchronous.
+    async function captureWithScroll(tabId, maxScrolls, pause, assertWanted, capture, onScroll = () => {}) {
+        const startY = await inTab(tabId, () => window.scrollY);
+        let previousHeight = 0;
+        try {
+            for (let step = 0; step < maxScrolls; step++) {
+                assertWanted();
+                const { height, nextY } = await inTab(tabId, index => {
+                    const height = Math.max(document.body?.scrollHeight || 0, document.documentElement.scrollHeight);
+                    const nextY = Math.min((index + 1) * Math.max(window.innerHeight * 0.85, 600), height);
+                    window.scrollTo(0, nextY);
+                    return { height, nextY };
+                }, [step]);
+                if (step === 0 || step % 20 === 19) onScroll(step + 1, maxScrolls);
+                await pause(180);
+                if (nextY >= height && height === previousHeight) break;
+                previousHeight = height;
+            }
+            await inTab(tabId, () => window.scrollTo(0, 0));
+            await pause(800);
+            return await capture();
+        } finally {
+            await inTab(tabId, y => window.scrollTo(0, y), [startY]).catch(() => {});
+        }
     }
 
     function waitForTabLoad(tabId) {
-        return new Promise(resolve => {
-            const done = () => {
+        return new Promise((resolve, reject) => {
+            const cleanup = () => {
+                clearTimeout(timer);
                 chrome.tabs.onUpdated.removeListener(listener);
-                resolve();
             };
+            const done = () => { cleanup(); resolve(); };
             const listener = (id, info) => { if (id === tabId && info.status === 'complete') done(); };
+            const timer = setTimeout(done, 15000);
             chrome.tabs.onUpdated.addListener(listener);
-            setTimeout(done, 15000);
+            // The navigation can finish before the listener is registered.
+            chrome.tabs.get(tabId).then(tab => {
+                if (tab.status === 'complete') done();
+            }, error => { cleanup(); reject(error); });
         });
     }
 
@@ -85,20 +133,19 @@
         }
 
         const clicked = new Map();
+        let currentProgress = 5;
 
         async function captureTab(tabId) {
             // Buttons are numbered before the copy is taken, so the numbers are in it.
             const buttons = job.clickButtons ? await global.CatClonerExplorer.stamp(tabId) : null;
             await chrome.scripting.executeScript({ target: { tabId }, files: [...global.CatClonerCapture.FILES] });
-            const [result] = await chrome.scripting.executeScript({
-                target: { tabId },
-                args: [{ redact: job.redact, maxScrolls: job.pageLimit === null ? 200 : 20 }],
-                func: options => CatClonerCapture.capturePage(options)
-            });
-            if (!result?.result) throw new Error('Could not extract page data.');
-            if (isCaptchaUrl(result.result.url)) throw new Error('The site blocked the capture with a verification page.');
-            const data = result.result;
+            const data = await captureWithScroll(tabId, job.pageLimit === null ? 200 : 20, pause, assertWanted,
+                () => inTab(tabId, options => CatClonerCapture.capturePage(options), [{ redact: job.redact, lazy: false }]),
+                (step, total) => hooks.onProgress(`Loading page content (${step}/${total} scrolls)… · ${pageFiles.size} saved`, currentProgress));
+            if (!data) throw new Error('Could not extract page data.');
+            if (isCaptchaUrl(data.url)) throw new Error('The site blocked the capture with a verification page.');
             if (buttons && sameSite(data.url)) {
+                hooks.onProgress(`Exploring buttons… · ${pageFiles.size} saved`, currentProgress);
                 data.explored = await global.CatClonerExplorer.explore(tabId, data.url, buttons, { redact: job.redact, seen: clicked, assertWanted });
             }
             return data;
@@ -119,16 +166,14 @@
                 await waitForTabLoad(tab.id);
                 await solveCaptcha(tab.id);
                 await hooks.showOverlay(tab.id);
-                const render = async () => (await chrome.scripting.executeScript({
-                    target: { tabId: tab.id }, args: [item.url], func: waitUntilRendered
-                }))[0]?.result || { ready: false };
+                const render = () => waitUntilRendered(tab.id, item.url, pause, assertWanted);
                 let readiness = await render();
                 if (readiness.captcha) {
                     await solveCaptcha(tab.id);
                     readiness = await render();
                 }
                 if (!readiness.ready) throw new Error(`The page did not render enough content (${readiness.textLength || 0} characters).`);
-                await wait(isShopeeProduct ? 2500 : 1000);
+                if (isShopeeProduct) await wait(2500);
                 return await captureTab(tab.id);
             } finally {
                 await chrome.tabs.remove(tab.id).catch(() => {});
@@ -191,11 +236,11 @@
                 assertActive();
                 let response;
                 try {
-                    response = await fetch(url, { method: 'HEAD', credentials: 'include', signal: hooks.signal });
+                    response = await global.CatClonerProbe.head(url, hooks.signal);
                 } catch (_) {
                     assertActive();
                     // A blocked redirect fails this address only; a site that is down stops the run.
-                    const alive = await fetch(new URL(job.startUrl).origin, { method: 'HEAD', signal: hooks.signal }).then(() => true, () => false);
+                    const alive = await global.CatClonerProbe.head(new URL(job.startUrl).origin, hooks.signal).then(() => true, () => false);
                     if (alive) return { action: 'fail', reason: 'Unreachable, or it redirects to a blocked address.' };
                     throw stopRun('The site cannot be reached. Resume when the connection is back.');
                 }
@@ -247,10 +292,11 @@
             await store.saveItems(jobId, [item]);
             const waiting = items.filter(entry => entry.state === 'pending').length;
             const total = job.pageLimit ?? (pageFiles.size + waiting + 1);
+            currentProgress = 5 + Math.round((pageFiles.size / total) * 90);
             hooks.onProgress(job.pageLimit === null
                 ? `${pageFiles.size} saved · ${waiting} waiting`
                 : `Capturing page ${pageFiles.size + 1} of up to ${job.pageLimit}...`,
-            5 + Math.round((pageFiles.size / total) * 90));
+            currentProgress);
             try {
                 const pageMap = { ...job.pageMap };
                 const kind = item.order === 0 ? { action: 'page' } : await probe(item.url);
@@ -302,5 +348,5 @@
         }
     }
 
-    global.CatClonerCrawler = Object.freeze({ run });
+    global.CatClonerCrawler = Object.freeze({ run, captureWithScroll });
 })(globalThis);

@@ -43,23 +43,30 @@
 
     const shown = () => new Set(Array.from(document.body.querySelectorAll('*')).filter(visible));
 
-    async function settle() {
-        let last = Date.now();
-        const observer = new MutationObserver(() => { last = Date.now(); });
-        observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
-        const deadline = Date.now() + 3000;
-        while (Date.now() < deadline && Date.now() - last < 500) await new Promise(resolve => setTimeout(resolve, 100));
-        observer.disconnect();
+    let interaction = null;
+
+    // The worker polls the mutation observer without waiting on hidden-tab timers.
+    function beginClick(id, expected) {
+        const element = document.querySelector(`[data-dc-id="${id}"]`);
+        if (!element || global.CatClonerClickRules.signature(describe(element)) !== expected) return { kind: 'changed' };
+        interaction?.observer.disconnect();
+        const state = { before: shown(), last: Date.now(), observer: null };
+        state.observer = new MutationObserver(() => { state.last = Date.now(); });
+        state.observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+        interaction = state;
+        element.click();
+        return { kind: 'started' };
     }
 
-    // Click one element and return what appeared because of it.
-    async function click(id, redact, expected) {
-        const element = document.querySelector(`[data-dc-id="${id}"]`);
-        // Only click what the rules approved.
-        if (!element || global.CatClonerClickRules.signature(describe(element)) !== expected) return { kind: 'changed' };
-        const before = shown();
-        element.click();
-        await settle();
+    function settled() {
+        return !interaction || Date.now() - interaction.last >= 500;
+    }
+
+    function finishClick(redact) {
+        if (!interaction) return { kind: 'none' };
+        const { before, observer } = interaction;
+        observer.disconnect();
+        interaction = null;
         const opened = document.documentElement.getAttribute('data-dc-opened');
         if (opened) return { kind: 'opened', url: opened };
         const appeared = new Set(Array.from(shown()).filter(node => !before.has(node)));
@@ -69,5 +76,5 @@
         return { kind: 'revealed', ...global.CatClonerCapture.captureFragment(roots[0], { redact }) };
     }
 
-    global.CatClonerInteract = Object.freeze({ stamp, click });
+    global.CatClonerInteract = Object.freeze({ stamp, beginClick, settled, finishClick });
 })(globalThis);
